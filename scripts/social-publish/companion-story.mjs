@@ -310,5 +310,5 @@ export function companionStoryItem(carouselItem, { imageUrl, minutesAfter = STOR
  * builder's own --venue/--teams/--event-date flags. */
 export function companionStoryText(albumName, { teams, eventDateLabel } = {}) {
   const parsed = parseAlbumName(albumName)
-  return { matchup: teams || parsed.teams || parsed.title, dateLabel: eventDateLabel || parsed.eventDateLabel }
+  return { matchup: teams || parsed.teams || parsed.event || parsed.title, dateLabel: eventDateLabel || parsed.eventDateLabel }
 }
