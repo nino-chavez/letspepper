@@ -41,6 +41,24 @@ test('caption: invites a swipe and asks which FRAME, never who is in it', () => 
   assert.doesNotMatch(caption, /\bwho\b|tag (yourself|a friend)|tag your/i)
 })
 
+const RECKONING_ALBUM_NAME = 'Club Boys VB - JVA The Reckoning - 11-21-2026 to 11-23-2026'
+
+test('parseAlbumName: a multi-day album reads as the whole date range, not its last day', () => {
+  const r = parseAlbumName(RECKONING_ALBUM_NAME)
+  assert.equal(r.eventDateLabel, 'Nov. 21–23, 2026')
+  assert.equal(r.event, 'JVA The Reckoning')
+  assert.equal(r.teams, null)
+  assert.equal(parseAlbumName('Club VB - Turkey Smash - 11-30-2026 to 12-01-2026').eventDateLabel, 'Nov. 30–Dec. 1, 2026')
+  assert.equal(parseAlbumName('Club VB - New Year Open - 12-30-2026 to 01-01-2027').eventDateLabel, 'Dec. 30, 2026–Jan. 1, 2027')
+})
+
+test('caption: an album with no matchup leads with its event name and sends followers to the name the links page shows', () => {
+  const caption = buildGalleryAnnounceCaption({ albumName: RECKONING_ALBUM_NAME, selectedOf: '10 of 631', series: 'other', galleryUrl: 'https://ninochavez.co/photography/albums/x' })
+  assert.match(caption, /^JVA The Reckoning · Nov\. 21–23, 2026\n/)
+  assert.match(caption, /Full gallery: tap the profile link and open JVA The Reckoning\.\n/)
+  assert.doesNotMatch(caption, /Club Boys VB|11-21-2026/)
+})
+
 test('parseAlbumName: never throws on an unfamiliar shape, returns nulls instead', () => {
   const r = parseAlbumName('Some Random Album Title')
   assert.equal(r.teams, null)

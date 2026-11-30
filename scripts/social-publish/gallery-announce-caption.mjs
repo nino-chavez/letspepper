@@ -69,21 +69,42 @@ import { isCollegeAlbum } from './rotation-result.mjs'
 
 const MONTHS = ['Jan.', 'Feb.', 'March', 'April', 'May', 'June', 'July', 'Aug.', 'Sept.', 'Oct.', 'Nov.', 'Dec.']
 
-/** Best-effort parse of "<title> - <teams> - MM-DD-YYYY". Returns partial results; never throws. */
+/** "11-21-2026" -> { m: 10, d: 21, y: 2026 }, or null for a month outside 1-12. */
+function readDate(mm, dd, yyyy) {
+  const m = Number(mm) - 1
+  return m >= 0 && m < 12 ? { m, d: Number(dd), y: Number(yyyy) } : null
+}
+
+/** One day -> "Nov. 21, 2026". A range -> "Nov. 21–23, 2026", "Nov. 30–Dec. 1, 2026", or
+ * "Dec. 30, 2026–Jan. 1, 2027": the shared month and year are said once. */
+function dateLabel(start, end) {
+  if (!end || (end.y === start.y && end.m === start.m && end.d === start.d)) return `${MONTHS[start.m]} ${start.d}, ${start.y}`
+  if (end.y !== start.y) return `${MONTHS[start.m]} ${start.d}, ${start.y}–${MONTHS[end.m]} ${end.d}, ${end.y}`
+  if (end.m !== start.m) return `${MONTHS[start.m]} ${start.d}–${MONTHS[end.m]} ${end.d}, ${start.y}`
+  return `${MONTHS[start.m]} ${start.d}–${end.d}, ${start.y}`
+}
+
+/** Best-effort parse of "<title> - <event or teams> - MM-DD-YYYY", where the date may be a
+ * range ("11-21-2026 to 11-23-2026", the shape a multi-day tournament album uses). `event` is
+ * the segment between the category prefix and the date ("JVA The Reckoning"): the name the
+ * links page shows for the album, and the headline when no "<team> at <team>" segment exists.
+ * Returns partial results; never throws. */
 export function parseAlbumName(albumName = '') {
   const parts = albumName.split(' - ').map((s) => s.trim()).filter(Boolean)
-  const dateMatch = albumName.match(/(\d{2})-(\d{2})-(\d{4})\s*$/)
+  const dateRe = /(\d{2})-(\d{2})-(\d{4})(?:\s+to\s+(\d{2})-(\d{2})-(\d{4}))?\s*$/
+  const dateMatch = albumName.match(dateRe)
   let eventDateLabel = null
   if (dateMatch) {
-    const [, mm, dd, yyyy] = dateMatch
-    const mi = Number(mm) - 1
-    if (mi >= 0 && mi < 12) eventDateLabel = `${MONTHS[mi]} ${Number(dd)}, ${yyyy}`
+    const start = readDate(dateMatch[1], dateMatch[2], dateMatch[3])
+    const end = dateMatch[4] ? readDate(dateMatch[4], dateMatch[5], dateMatch[6]) : null
+    if (start && (end || !dateMatch[4])) eventDateLabel = dateLabel(start, end)
   }
   // "A at B" (high school, club) or "A vs B" / "A vs. B" (college names often read this way:
   // "Lewis vs Loyola, Final Fall Preview").
   const teamsPart = parts.find((p) => /\b(at|vs\.?|v\.)(?=\s)/i.test(p) && !/^\d/.test(p)) || null
   const title = parts[0] || albumName
-  return { title, teams: teamsPart, eventDateLabel }
+  const middle = parts.length >= 3 && dateMatch && dateRe.test(parts[parts.length - 1]) ? parts.slice(1, -1).join(' - ') : null
+  return { title, teams: teamsPart, event: middle, eventDateLabel }
 }
 
 /** The event/matchup segment of an album's standard name ("JCA at ACC" out of "HS Girls
@@ -94,7 +115,8 @@ export function parseAlbumName(albumName = '') {
  * <team>" segment parses out — an album that doesn't use this shape still gets a usable
  * label instead of `undefined`. */
 export function shortAlbumName(albumName = '', fallback) {
-  return parseAlbumName(albumName).teams || fallback || albumName || 'album'
+  const parsed = parseAlbumName(albumName)
+  return parsed.teams || parsed.event || fallback || albumName || 'album'
 }
 
 const NUMBER_WORDS = ['Zero', 'One', 'Two', 'Three', 'Four', 'Five', 'Six', 'Seven', 'Eight', 'Nine', 'Ten']
@@ -123,7 +145,7 @@ export function buildGalleryAnnounceCaption({
   const parsed = parseAlbumName(albumName)
   const teamsLine = teams || parsed.teams
   const dateLine = eventDateLabel || parsed.eventDateLabel
-  const headline = [teamsLine, dateLine].filter(Boolean).join(' · ') || parsed.title
+  const headline = [teamsLine || parsed.event, dateLine].filter(Boolean).join(' · ') || parsed.title
 
   const lines = [headline]
   if (venue) lines.push(venue)
