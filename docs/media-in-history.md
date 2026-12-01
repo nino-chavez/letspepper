@@ -14,32 +14,37 @@ The last commit that holds every file below is `67e1f09`.
 | `creative/exports/cutting-board-announce` | 8 | 1.9 |
 | `creative/exports/facebook` | 6 | 14.4 |
 | `creative/exports/jpo-capcut-kit` | 62 | 23.7 |
-| `creative/exports/media-kit-v1` | 138 | 106.0 |
+| `creative/exports/media-kit-v1` | 166 | 114.9 |
 | `creative/motion/finale-hype` | 1 | 23.9 |
 | `scripts/apparel/2026-summer` | 13 | 27.7 |
-| Total | 691 | 259.1 |
+| Total | 719 | 268.1 |
 
 These are exports for the Poblano finale, the Jalapeño Open review kit, the Cutting Board
 announcement and the 2026 summer apparel renders. The finale campaign closed when the event was
-cancelled, and the other events are over. Only images, video and audio left. Copy, plans,
-manifests, JSON, CSV and the Clip Desk code are still here.
+cancelled, and the other events are over. Besides images, video and audio, the kit's generated manifests, LUT files and reports left with
+it. Copy, plans, CSV and the Clip Desk code are still here.
 
 ## Rebuild before you use the creative tools
 
-`creative/exports/media-kit-v1/` is now build output, and `.gitignore` ignores it.
+`creative/exports/media-kit-v1/` is build output. `.gitignore` ignores the folder, and only its
+three README files are tracked. The manifests, LUT files and reports in it are rebuilt too.
 
 - Run `npm run creative:build` before you open Clip Desk or run `npm run creative:check`.
   Clip Desk loads `capcut/guides/reel-safe-zones.png` and writes `audio/energy-rise.wav`
   into edit plans, and the preflight needs every file in `manifest-static.json`.
 - Run `node scripts/apparel/render-apparel.mjs` to rebuild the print files and mockups under
-  `scripts/apparel/2026-summer/`.
+  `scripts/apparel/2026-summer/`. That folder's `print/` and `mockups/` are ignored.
 - Both need the Playwright browser this repo pins: `npx playwright install chromium`.
+- The build also rewrites 11 tracked site images under `public/images/og` and
+  `public/images/share`. Unless you mean to update the site, put them back with
+  `git checkout -- public/images` before you commit.
 
-Checked on 2026-12-01 in a clean checkout of this change. The build rebuilt 111 of the 138 kit
-files and the preflight passed. The other 27 are QC report images under `reports/mascot-qc`
-and `reports/motion-qc`; no build step writes them. The apparel script rebuilt all 13 files.
-Rebuilt files are not byte-identical to the removed ones. For the exact file that was posted or
-printed, read it from `67e1f09`.
+Checked on 2026-12-01 in a clean checkout of this change, with the kit folder emptied down to
+its README files. `npm run creative:build` exited 0, rebuilt 139 files and ended with
+"Production preflight passed". The 27 QC report images that used to sit under
+`reports/mascot-qc` and `reports/motion-qc` are not rebuilt; no build step writes them. The
+apparel script rebuilt all 13 files. Rebuilt files are not byte-identical to the removed ones.
+For the exact file that was posted or printed, read it from `67e1f09`.
 
 ## What stayed
 
