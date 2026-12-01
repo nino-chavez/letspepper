@@ -65,3 +65,9 @@ scripts/story-assets/jpo-mens.csv
 
 # Private local captures and development receipts.
 .artifacts/
+
+# Rebuilt by `npm run creative:build` and `node scripts/apparel/render-apparel.mjs`
+# (docs/media-in-history.md). Files already tracked in these folders stay tracked.
+creative/exports/media-kit-v1/
+scripts/apparel/2026-summer/print/
+scripts/apparel/2026-summer/mockups/
