@@ -118,7 +118,8 @@
         "HS",
         "VB",
         "JCA",
-        "ACC"
+        "ACC",
+        "JVA"
       ],
       "denyTerms": [],
       "maxWordsPerText": 55
