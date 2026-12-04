@@ -369,9 +369,11 @@ runner's receipt confirms the database readback.
 | Capture or import fails | Keeps the old report, records the failure, tries at most 4 times for that source day, 1, 2 and 4 hours apart |
 | No good run for 6 awake hours | Operator's job alert emails the last log line once |
 
-`Daily Results/Audience follows mismatch` for yesterday usually means Meta is still
-publishing that day, one page before the other. A later attempt or the next morning's run
-picks it up, because every run rereads 14 days. The same error for an older day needs a look.
+Meta publishes a day's follows on the Audience page hours before the Results chart (seen
+2026-12-04: both blank at 9 a.m., Audience filled from 11 a.m.). When yesterday is in that
+state, its follows and unfollows stay unreported, and the period totals must match exactly
+with that day taken out. The next run stores it. `Daily Results/Audience follows mismatch`
+therefore means a real disagreement and needs a look.
 
 The log is `~/Library/Logs/instagram-refresh.log`. The local state is in
 `~/.local/state/instagram-refresh/`; delete `state.json` there to allow more attempts the
@@ -380,8 +382,11 @@ a Mac without that file never runs the job.
 
 Before writing to the database, the refresh also checks the new report against the one it
 was built from. Daily values older than the 14-day recheck, finished months and the weekly
-backfill must be unchanged. A month counts as finished only when its stored period reaches
-its last day. If no run succeeded on the 1st, the next capture reads that whole month again.
+backfill must be unchanged. A month counts as finished only when its stored period
+and its follower numbers both reach the last day. Until then each capture reads that whole
+month again: Meta publishes the last day's followers after the 1st, and a run on the 1st may
+never have happened. Before 2026-12-04 months were frozen on the 1st, so October and
+November were missing their last day's follows and unfollows.
 
 The Google
 Sheet is a retained historical reference after database cutover; no dashboard query

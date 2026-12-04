@@ -33,23 +33,26 @@ await finishCapture({record:save,cleanup:closeOwnedTabs,work:async()=>{
  run('browse-start')
  const results=await capture('results',start,end,'results-recheck')
  const rows=dailySeries(results),followPages={}
+ let pending=null
  for(let day=start;day<=end;day=add(day,1)){
   const x=await capture('people',day,day,'audience-'+day),text=x.text.replaceAll('\u200b','')
   const get=k=>{const m=new RegExp('\\n'+k+'\\s*\\n([\\d,]+)\\n').exec(text);return m?Number(m[1].replaceAll(',','')):null}
   const follows=get('Follows'),unfollows=get('Unfollows'),chart=rows.find(r=>r.day===day&&r.metric==='follows')?.value??null
+  followPages[day]={...x,follows,unfollows}
+  // Only yesterday can be half published. Leave it unreported, as both pages do earlier in the morning.
+  if(day===end&&chart===null&&follows!==null&&unfollows!==null){pending={day,follows,unfollows};continue}
   if(follows!==chart)throw Error('Daily Results/Audience follows mismatch: '+day)
   if(unfollows!==null)rows.push({day,metric:'unfollows',value:unfollows,observed_at:x.captured_at,source_url:x.url})
-  followPages[day]={...x,follows,unfollows}
  }
  save('daily-followers',followPages)
- // A month whose last day was never captured (no good run on the 1st) is read again here, whole.
+ // A month that is missing, short, or still waiting for its last day's followers is read again here, whole.
  const periods=[]
- for(const {start:from,end:to,stored} of closedMonths(previous.periods,month))
-  periods.push(stored??nativePeriod(await capture('results',from,to,'results-'+from.slice(0,7)),await capture('people',from,to,'audience-'+from.slice(0,7))))
+ for(const {start:from,end:to,period,settled} of closedMonths(previous.periods,month))
+  periods.push(settled?period:nativePeriod(await capture('results',from,to,'results-'+from.slice(0,7)),await capture('people',from,to,'audience-'+from.slice(0,7))))
  let currentFollowers=null,followersObservedAt=null
  for(const [from,name] of [[month,'month'],['2026-09-01','cumulative']]){
   const r=await capture('results',from,end,'results-'+name),a=await capture('people',from,end,'audience-'+name)
-  periods.push(nativePeriod(r,a))
+  periods.push(nativePeriod(r,a,pending))
   const m=/Followers\s*\nLifetime\n([\d,]+)/.exec(a.text.replaceAll('\u200b',''))
   if(!m)throw Error('Current follower count missing')
   currentFollowers=Number(m[1].replaceAll(',',''));followersObservedAt=a.captured_at

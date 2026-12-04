@@ -49,7 +49,11 @@ export function dailySeries(capture) {
     })
   })
 }
-export function nativePeriod(results,audience) {
+/**
+ * Meta publishes a day's follows on Audience hours before the Results chart has them. `pending` is that one
+ * day's Audience reading. Both totals must agree exactly once it is taken out, and it is not stored yet.
+ */
+export function nativePeriod(results,audience,pending=null) {
   const range=sourceRange(results), ar=sourceRange(audience,{audience:true})
   if (range.start!==ar.start || range.end!==ar.end) throw Error('Period source ranges differ')
   const text=clean(results.text), views=[...text.matchAll(/([\d,]+) views/g)].map(m=>count(m[1]))
@@ -60,8 +64,12 @@ export function nativePeriod(results,audience) {
   const rows=dailySeries(results), days=Math.round((Date.parse(range.end)-Date.parse(range.start))/86400000)+1
   const sum=m=>{const values=rows.filter(r=>r.metric===m);return (m==='follows'?values.length===0:values.length!==days)?null:values.reduce((s,r)=>s+r.value,0)}
   const follows=sum('follows'), aFollows=count(/\nFollows\s*\n([\d,]+)\n/.exec(clean(audience.text))?.[1])
-  if (aFollows!==follows || (aFollows===null&&!/\nFollows\s*\n[‑–—-]+\n/.test(clean(audience.text)))) throw Error('Results and Audience follows differ')
-  return {...range,days:Math.round((Date.parse(range.end)-Date.parse(range.start))/86400000)+1,observed_at:results.captured_at,source_url:results.url,audience_url:audience.url,metrics:{instagram_views:views[1],facebook_crosspost_views:views[0],unique_reach:Number(reach[1].replaceAll(',',''))*(reach[2]?1000:1),content_interactions:sum('content_interactions'),profile_visits:sum('profile_visits'),link_clicks:sum('link_clicks'),follows,unfollows:unfollows?count(unfollows[1]):null},reach_rounded:!!reach[2],follower_through:rows.filter(r=>r.metric==='follows').at(-1)?.day??null}
+  const late=pending?.day===range.end?pending:null
+  if (late&&rows.some(r=>r.metric==='follows'&&r.day===late.day)) throw Error('Results published a day treated as pending: '+late.day)
+  if (aFollows!==(late?(follows??0)+late.follows:follows) || (aFollows===null&&!/\nFollows\s*\n[‑–—-]+\n/.test(clean(audience.text)))) throw Error('Results and Audience follows differ')
+  const unfollowed=unfollows?count(unfollows[1]):null, settled=late?(follows===null||unfollowed===null?null:unfollowed-late.unfollows):unfollowed
+  if (settled!==null&&settled<0) throw Error('Audience unfollows are lower than the pending day')
+  return {...range,days:Math.round((Date.parse(range.end)-Date.parse(range.start))/86400000)+1,observed_at:results.captured_at,source_url:results.url,audience_url:audience.url,metrics:{instagram_views:views[1],facebook_crosspost_views:views[0],unique_reach:Number(reach[1].replaceAll(',',''))*(reach[2]?1000:1),content_interactions:sum('content_interactions'),profile_visits:sum('profile_visits'),link_clicks:sum('link_clicks'),follows,unfollows:settled},reach_rounded:!!reach[2],follower_through:rows.filter(r=>r.metric==='follows').at(-1)?.day??null}
 }
 export function postSnapshot(capture, previous=[]) {
   const u=new URL(capture.url)
@@ -104,12 +112,16 @@ export function validateReport(report) {
   return report
 }
 const FIRST_MONTH='2026-09-01'
-/** Every month that ended before `month` (YYYY-MM-01), with its stored period, or null when that is absent or stops short of the last day. */
+/**
+ * Every month that ended before `month` (YYYY-MM-01). `period` is its whole-month reading, if there is one.
+ * It is `settled` once its follower numbers reach the last day too, which Meta publishes after the 1st.
+ */
 export function closedMonths(periods, month) {
   const months=[]
   for(let start=FIRST_MONTH;start<month;){
     const [y,m]=start.split('-').map(Number),end=new Date(Date.UTC(y,m,0)).toISOString().slice(0,10)
-    months.push({start,end,stored:periods.find(p=>p.start===start&&p.end===end)??null})
+    const period=periods.find(p=>p.start===start&&p.end===end)??null
+    months.push({start,end,period,settled:period?.follower_through===end})
     start=new Date(Date.UTC(y,m,1)).toISOString().slice(0,10)
   }
   return months
@@ -124,9 +136,9 @@ export function verifyCarriedForward(report, previous, recheckDays=14) {
     if(!kept||(row.day<start&&!same(kept,row)))throw Error('Earlier daily value lost or changed: '+key(row))
   }
   const month=report.through_day.slice(0,7)+'-01',before=closedMonths(previous.periods,month)
-  for(const [i,{start:first,stored}] of closedMonths(report.periods,month).entries()){
-    if(!stored)throw Error('Finished month missing or incomplete: '+first)
-    if(before[i].stored&&!same(stored,before[i].stored))throw Error('Finished month changed: '+first)
+  for(const [i,{start:first,period}] of closedMonths(report.periods,month).entries()){
+    if(!period)throw Error('Finished month missing or incomplete: '+first)
+    if(before[i].settled&&!same(period,before[i].period))throw Error('Finished month changed: '+first)
   }
   if(!same(report.weekly_backfill,previous.weekly_backfill))throw Error('Weekly backfill changed')
 }

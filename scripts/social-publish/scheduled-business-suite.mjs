@@ -8,9 +8,8 @@
  * It owns what refresh-business-suite.mjs leaves to its caller: whether a refresh is due,
  * which report to start from, a fresh evidence folder, and the private tracker's pointers.
  * A missing drive costs nothing and is checked again on the next call. A failed capture is
- * tried at most four times for each source day, further apart each time. Meta publishes a day's
- * follower numbers page by page over some hours, and the capture refuses a half-published day
- * (seen 2026-12-04: agreed at 9 a.m., disagreed at 11), so quick retries would all fail alike.
+ * tried at most four times for each source day, further apart each time: Meta's pages can disagree
+ * with each other for hours, so quick retries would all fail alike.
  *
  * <state>/last-success is touched whenever the data is as current as it should be, even when
  * there was nothing to do. Operator's job alert watches that file and emails when it goes stale.

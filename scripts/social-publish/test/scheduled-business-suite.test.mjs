@@ -140,9 +140,15 @@ test('a new report may revise only its recheck window', () => {
 
 test('a month cut short by a missed run on the 1st is read again, not kept', () => {
   const september = period('2026-09-01', '2026-09-30', 30), short = period('2026-10-01', '2026-10-30', 30), full = period('2026-10-01', '2026-10-31', 31)
-  assert.deepEqual(closedMonths([september, short], '2026-11-01').map(m => [m.start, m.end, m.stored !== null]), [['2026-09-01', '2026-09-30', true], ['2026-10-01', '2026-10-31', false]])
+  assert.deepEqual(closedMonths([september, short], '2026-11-01').map(m => [m.start, m.end, m.settled]), [['2026-09-01', '2026-09-30', true], ['2026-10-01', '2026-10-31', false]])
   assert.equal(closedMonths([], '2027-03-01').at(-1).end, '2027-02-28')
   const previous = { ...report('2026-10-30'), periods: [september, short] }, next = periods => ({ ...structuredClone(previous), through_day: '2026-11-01', periods })
   verifyCarriedForward(next([september, full]), previous)
+  // Read on the 1st, before Meta had the 31st's followers: accepted, and open to correction until it has them.
+  const waiting = { ...full, follower_through: '2026-10-30' }
+  assert.equal(closedMonths([september, waiting], '2026-11-01').at(-1).settled, false)
+  verifyCarriedForward(next([september, waiting]), previous)
+  verifyCarriedForward(next([september, full]), next([september, waiting]))
+  assert.throws(() => verifyCarriedForward(next([september, waiting]), next([september, full])), /Finished month changed: 2026-10-01/)
   assert.throws(() => verifyCarriedForward(next([september, short]), previous), /Finished month missing or incomplete: 2026-10-01/)
 })
