@@ -92,3 +92,17 @@ test('explicit unavailable follower card permits five charts and null period flo
  assert.throws(()=>nativePeriod(x,{...a,text:a.text.replace('Unfollows\n‑‑','Unfollows\nunknown')}),/period values/)
  assert.throws(()=>nativePeriod(x,{...a,text:a.text.replace('Follows\n‑‑','Follows\n0')}),/follows differ/)
 })
+// December 4, 2026: Audience had yesterday's follows from 11 a.m.; the Results chart did not.
+test('a half-published last day is taken out of both totals exactly, and nothing else is forgiven',()=>{
+ const x=capture();x.text+='\n18 views\n2 views\nReach\nExport\n11'
+ const index=dailySeries(x).map(r=>r.metric).filter((m,i,a)=>a.indexOf(m)===i).indexOf('follows')
+ x.tables[index]='\t1790838000\t1790924400\nPrimary\t4\t‑‑'
+ const audience=(follows,unfollows)=>({...x,url:x.url.replace('/results?','/people?')+'&audience_tab=trends',text:`\nInstagram\nOct 1, 2026 – Oct 2, 2026\nFollowers breakdown\nFollows\n${follows}\nUnfollows\n${unfollows}\nFollowers\nLifetime\n100`})
+ const pending={day:'2026-10-02',follows:3,unfollows:6}
+ const p=nativePeriod(x,audience(7,8),pending)
+ assert.equal(p.metrics.follows,4);assert.equal(p.metrics.unfollows,2);assert.equal(p.follower_through,'2026-10-01')
+ assert.throws(()=>nativePeriod(x,audience(7,8)),/follows differ/,'without a pending day the totals disagree')
+ assert.throws(()=>nativePeriod(x,audience(8,8),pending),/follows differ/,'one follow out is still a disagreement')
+ assert.throws(()=>nativePeriod(x,audience(7,8),{...pending,day:'2026-10-01'}),/follows differ/,'only the last day can be pending')
+ assert.throws(()=>nativePeriod(x,audience(7,5),pending),/lower than the pending day/)
+})

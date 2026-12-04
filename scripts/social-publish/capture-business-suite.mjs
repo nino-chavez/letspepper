@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { capturePostSnapshot } from './business-suite-post-capture.mjs'
 import { toggleContentFilter } from './business-suite-content-filter.mjs'
 import { finishCapture } from './business-suite-capture-cleanup.mjs'
-import { dailySeries, nativePeriod, postSnapshot, sourceRange, validateReport, IG_ID } from './business-suite-report.mjs'
+import { closedMonths, dailySeries, nativePeriod, postSnapshot, sourceRange, validateReport, IG_ID } from './business-suite-report.mjs'
 const args=process.argv.slice(2), option=k=>args[args.indexOf(k)+1]
 if(!args.includes('--out')||!args.includes('--previous'))throw Error('usage: capture-business-suite.mjs --out <private evidence directory> --previous <validated prior report.json>')
 const dir=resolve(option('--out')), previous=validateReport(JSON.parse(readFileSync(option('--previous'),'utf8')))
@@ -33,20 +33,26 @@ await finishCapture({record:save,cleanup:closeOwnedTabs,work:async()=>{
  run('browse-start')
  const results=await capture('results',start,end,'results-recheck')
  const rows=dailySeries(results),followPages={}
+ let pending=null
  for(let day=start;day<=end;day=add(day,1)){
   const x=await capture('people',day,day,'audience-'+day),text=x.text.replaceAll('\u200b','')
   const get=k=>{const m=new RegExp('\\n'+k+'\\s*\\n([\\d,]+)\\n').exec(text);return m?Number(m[1].replaceAll(',','')):null}
   const follows=get('Follows'),unfollows=get('Unfollows'),chart=rows.find(r=>r.day===day&&r.metric==='follows')?.value??null
+  followPages[day]={...x,follows,unfollows}
+  // Only yesterday can be half published. Leave it unreported, as both pages do earlier in the morning.
+  if(day===end&&chart===null&&follows!==null&&unfollows!==null){pending={day,follows,unfollows};continue}
   if(follows!==chart)throw Error('Daily Results/Audience follows mismatch: '+day)
   if(unfollows!==null)rows.push({day,metric:'unfollows',value:unfollows,observed_at:x.captured_at,source_url:x.url})
-  followPages[day]={...x,follows,unfollows}
  }
  save('daily-followers',followPages)
- const periods=previous.periods.filter(p=>p.end<month && p.start.slice(0,7)===p.end.slice(0,7))
+ // A month that is missing, short, or still waiting for its last day's followers is read again here, whole.
+ const periods=[]
+ for(const {start:from,end:to,period,settled} of closedMonths(previous.periods,month))
+  periods.push(settled?period:nativePeriod(await capture('results',from,to,'results-'+from.slice(0,7)),await capture('people',from,to,'audience-'+from.slice(0,7))))
  let currentFollowers=null,followersObservedAt=null
  for(const [from,name] of [[month,'month'],['2026-09-01','cumulative']]){
   const r=await capture('results',from,end,'results-'+name),a=await capture('people',from,end,'audience-'+name)
-  periods.push(nativePeriod(r,a))
+  periods.push(nativePeriod(r,a,pending))
   const m=/Followers\s*\nLifetime\n([\d,]+)/.exec(a.text.replaceAll('\u200b',''))
   if(!m)throw Error('Current follower count missing')
   currentFollowers=Number(m[1].replaceAll(',',''));followersObservedAt=a.captured_at

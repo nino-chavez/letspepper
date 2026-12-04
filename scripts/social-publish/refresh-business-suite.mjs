@@ -4,7 +4,7 @@ import { execFileSync } from 'node:child_process'
 import { existsSync, readFileSync, writeFileSync } from 'node:fs'
 import { fileURLToPath } from 'node:url'
 import { dirname, join, resolve, delimiter } from 'node:path'
-import { validateReport, verifyDailyReadback } from './business-suite-report.mjs'
+import { validateReport, verifyCarriedForward, verifyDailyReadback } from './business-suite-report.mjs'
 import { reportStatements, d1Query } from './business-suite-import.mjs'
 process.env.PATH=dirname(process.execPath)+delimiter+process.env.PATH
 const args=process.argv.slice(2),opt=k=>args[args.indexOf(k)+1]
@@ -22,6 +22,8 @@ const query=(sql,params=[])=>d1Query({accountId:process.env.CLOUDFLARE_ACCOUNT_I
 try{
  if(!args.includes('--import-only'))run(process.execPath,['scripts/social-publish/capture-business-suite.mjs','--out',out,'--previous',previous],{stdio:['ignore','inherit','inherit']})
  const report=validateReport(JSON.parse(readFileSync(reportFile,'utf8')))
+ // Before any write. An --import-only run may be replaying a report older than --previous.
+ if(!args.includes('--import-only'))verifyCarriedForward(report,JSON.parse(readFileSync(previous,'utf8')))
  for(const statement of reportStatements(report))await query(statement.sql,statement.params)
  const result=await query('SELECT report_json FROM business_suite_reports WHERE account=?1 AND captured_at=?2',['630',report.captured_at])
  const stored=JSON.parse(result[0]?.report_json??'null')

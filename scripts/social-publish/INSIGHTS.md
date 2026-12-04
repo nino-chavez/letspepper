@@ -356,8 +356,39 @@ it does not discover accounts or put the report inside SQL text.
 See [D1 query parameters](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/)
 and [D1 value and SQL limits](https://developers.cloudflare.com/d1/platform/limits/).
 
-The daily local automation points at that runner. Its durable private tracker records
-the previous validated report path, evidence directory and sync receipt. The Google
+`scheduled-business-suite.mjs` runs that refresh unattended. launchd calls it every 30
+minutes through the dotfiles launcher `instagram-refresh-run` (agent
+`com.nino.instagram-refresh`); no model is involved. It captures once a day, after 9 a.m.
+Chicago, and does nothing when yesterday is already stored. The private `tracker.json`
+on the photo drive names the report to start from, and its pointer moves only after the
+runner's receipt confirms the database readback.
+
+| Situation | What it does |
+|---|---|
+| Drive not connected | Logs `waiting` and looks again in 30 minutes |
+| Capture or import fails | Keeps the old report, records the failure, tries at most 4 times for that source day, 1, 2 and 4 hours apart |
+| No good run for 6 awake hours | Operator's job alert emails the last log line once |
+
+Meta publishes a day's follows on the Audience page hours before the Results chart (seen
+2026-12-04: both blank at 9 a.m., Audience filled from 11 a.m.). When yesterday is in that
+state, its follows and unfollows stay unreported, and the period totals must match exactly
+with that day taken out. The next run stores it. `Daily Results/Audience follows mismatch`
+therefore means a real disagreement and needs a look.
+
+The log is `~/Library/Logs/instagram-refresh.log`. The local state is in
+`~/.local/state/instagram-refresh/`; delete `state.json` there to allow more attempts the
+same day after a fix. The drive path is in `~/.config/instagram-refresh/tracker-path`, and
+a Mac without that file never runs the job.
+
+Before writing to the database, the refresh also checks the new report against the one it
+was built from. Daily values older than the 14-day recheck, finished months and the weekly
+backfill must be unchanged. A month counts as finished only when its stored period
+and its follower numbers both reach the last day. Until then each capture reads that whole
+month again: Meta publishes the last day's followers after the 1st, and a run on the 1st may
+never have happened. Before 2026-12-04 months were frozen on the 1st, so October and
+November were missing their last day's follows and unfollows.
+
+The Google
 Sheet is a retained historical reference after database cutover; no dashboard query
 reads it. A browser sign-in or source-layout failure preserves the previous database
 report and is reported as failed. A successful API collection is separate from a
