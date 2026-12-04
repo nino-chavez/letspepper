@@ -380,7 +380,8 @@ a Mac without that file never runs the job.
 
 Before writing to the database, the refresh also checks the new report against the one it
 was built from. Daily values older than the 14-day recheck, finished months and the weekly
-backfill must be unchanged.
+backfill must be unchanged. A month counts as finished only when its stored period reaches
+its last day. If no run succeeded on the 1st, the next capture reads that whole month again.
 
 The Google
 Sheet is a retained historical reference after database cutover; no dashboard query

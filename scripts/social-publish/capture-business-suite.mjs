@@ -6,7 +6,7 @@ import { join, resolve } from 'node:path'
 import { capturePostSnapshot } from './business-suite-post-capture.mjs'
 import { toggleContentFilter } from './business-suite-content-filter.mjs'
 import { finishCapture } from './business-suite-capture-cleanup.mjs'
-import { dailySeries, nativePeriod, postSnapshot, sourceRange, validateReport, IG_ID } from './business-suite-report.mjs'
+import { closedMonths, dailySeries, nativePeriod, postSnapshot, sourceRange, validateReport, IG_ID } from './business-suite-report.mjs'
 const args=process.argv.slice(2), option=k=>args[args.indexOf(k)+1]
 if(!args.includes('--out')||!args.includes('--previous'))throw Error('usage: capture-business-suite.mjs --out <private evidence directory> --previous <validated prior report.json>')
 const dir=resolve(option('--out')), previous=validateReport(JSON.parse(readFileSync(option('--previous'),'utf8')))
@@ -42,7 +42,10 @@ await finishCapture({record:save,cleanup:closeOwnedTabs,work:async()=>{
   followPages[day]={...x,follows,unfollows}
  }
  save('daily-followers',followPages)
- const periods=previous.periods.filter(p=>p.end<month && p.start.slice(0,7)===p.end.slice(0,7))
+ // A month whose last day was never captured (no good run on the 1st) is read again here, whole.
+ const periods=[]
+ for(const {start:from,end:to,stored} of closedMonths(previous.periods,month))
+  periods.push(stored??nativePeriod(await capture('results',from,to,'results-'+from.slice(0,7)),await capture('people',from,to,'audience-'+from.slice(0,7))))
  let currentFollowers=null,followersObservedAt=null
  for(const [from,name] of [[month,'month'],['2026-09-01','cumulative']]){
   const r=await capture('results',from,end,'results-'+name),a=await capture('people',from,end,'audience-'+name)

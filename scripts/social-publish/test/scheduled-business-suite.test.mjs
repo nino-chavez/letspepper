@@ -3,7 +3,7 @@ import assert from 'node:assert/strict'
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, statSync, writeFileSync } from 'node:fs'
 import { tmpdir } from 'node:os'
 import { join } from 'node:path'
-import { IG_ID, verifyCarriedForward } from '../business-suite-report.mjs'
+import { IG_ID, closedMonths, verifyCarriedForward } from '../business-suite-report.mjs'
 import { MAX_ATTEMPTS, expectedThrough, scheduledRefresh } from '../scheduled-business-suite.mjs'
 
 // Every value here is invented. Real reports stay in private storage.
@@ -131,7 +131,18 @@ test('a new report may revise only its recheck window', () => {
   const lost = next(); lost.daily = lost.daily.filter(r => r.day !== '2026-10-01')
   assert.throws(() => verifyCarriedForward(lost, previous), /2026-10-01/)
   const month = next(); month.periods = []
-  assert.throws(() => verifyCarriedForward(month, previous), /Earlier month lost/)
+  assert.throws(() => verifyCarriedForward(month, previous), /Finished month missing or incomplete: 2026-09-01/)
+  const revised = next(); revised.periods[0].metrics.unique_reach = 99
+  assert.throws(() => verifyCarriedForward(revised, previous), /Finished month changed: 2026-09-01/)
   const weekly = next(); weekly.weekly_backfill = [{ start: '2026-09-01' }]
   assert.throws(() => verifyCarriedForward(weekly, previous), /Weekly backfill/)
+})
+
+test('a month cut short by a missed run on the 1st is read again, not kept', () => {
+  const september = period('2026-09-01', '2026-09-30', 30), short = period('2026-10-01', '2026-10-30', 30), full = period('2026-10-01', '2026-10-31', 31)
+  assert.deepEqual(closedMonths([september, short], '2026-11-01').map(m => [m.start, m.end, m.stored !== null]), [['2026-09-01', '2026-09-30', true], ['2026-10-01', '2026-10-31', false]])
+  assert.equal(closedMonths([], '2027-03-01').at(-1).end, '2027-02-28')
+  const previous = { ...report('2026-10-30'), periods: [september, short] }, next = periods => ({ ...structuredClone(previous), through_day: '2026-11-01', periods })
+  verifyCarriedForward(next([september, full]), previous)
+  assert.throws(() => verifyCarriedForward(next([september, short]), previous), /Finished month missing or incomplete: 2026-10-01/)
 })
