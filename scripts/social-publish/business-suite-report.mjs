@@ -1,4 +1,5 @@
 /** Normalize observed Business Suite captures; no network, credentials or Sheet access. */
+import { isDeepStrictEqual } from 'node:util'
 import { createHash } from 'node:crypto'
 import { readFileSync } from 'node:fs'
 import { join } from 'node:path'
@@ -101,6 +102,19 @@ export function validateReport(report) {
   for(const p of report.snapshot.posts)if(!validDay(p.published_day)||p.published_day<report.snapshot.start||p.published_day>report.snapshot.end||!isISO(p.observed_at))throw Error('Invalid post date')
   if(report.snapshot.posts.length!==12||new Set(report.snapshot.posts.map(p=>p.identity_key)).size!==12)throw Error('Invalid post snapshot')
   return report
+}
+/** A new report may revise only its recheck window; everything older must match the report it was built from. */
+export function verifyCarriedForward(report, previous, recheckDays=14) {
+  const start=new Date(Date.parse(report.through_day+'T12:00:00Z')-(recheckDays-1)*86400000).toISOString().slice(0,10)
+  const key=r=>r.day+'/'+r.metric, same=(a,b)=>isDeepStrictEqual(a,b)
+  const now=new Map(report.daily.map(r=>[key(r),r]))
+  for(const row of previous.daily){
+    const kept=now.get(key(row))
+    if(!kept||(row.day<start&&!same(kept,row)))throw Error('Earlier daily value lost or changed: '+key(row))
+  }
+  const month=report.through_day.slice(0,7)+'-01'
+  for(const p of previous.periods)if(p.end<month&&p.start.slice(0,7)===p.end.slice(0,7)&&!report.periods.some(q=>same(p,q)))throw Error('Earlier month lost or changed: '+p.start)
+  if(!same(report.weekly_backfill,previous.weekly_backfill))throw Error('Weekly backfill changed')
 }
 export function verifyDailyReadback(expected, rows) {
   const byKey=new Map(rows.map(r=>[r.day+'/'+r.metric,r]))

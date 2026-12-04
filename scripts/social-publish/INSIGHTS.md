@@ -356,8 +356,33 @@ it does not discover accounts or put the report inside SQL text.
 See [D1 query parameters](https://developers.cloudflare.com/api/resources/d1/subresources/database/methods/query/)
 and [D1 value and SQL limits](https://developers.cloudflare.com/d1/platform/limits/).
 
-The daily local automation points at that runner. Its durable private tracker records
-the previous validated report path, evidence directory and sync receipt. The Google
+`scheduled-business-suite.mjs` runs that refresh unattended. launchd calls it every 30
+minutes through the dotfiles launcher `instagram-refresh-run` (agent
+`com.nino.instagram-refresh`); no model is involved. It captures once a day, after 9 a.m.
+Chicago, and does nothing when yesterday is already stored. The private `tracker.json`
+on the photo drive names the report to start from, and its pointer moves only after the
+runner's receipt confirms the database readback.
+
+| Situation | What it does |
+|---|---|
+| Drive not connected | Logs `waiting` and looks again in 30 minutes |
+| Capture or import fails | Keeps the old report, records the failure, tries at most 4 times for that source day, 1, 2 and 4 hours apart |
+| No good run for 6 awake hours | Operator's job alert emails the last log line once |
+
+`Daily Results/Audience follows mismatch` for yesterday usually means Meta is still
+publishing that day, one page before the other. A later attempt or the next morning's run
+picks it up, because every run rereads 14 days. The same error for an older day needs a look.
+
+The log is `~/Library/Logs/instagram-refresh.log`. The local state is in
+`~/.local/state/instagram-refresh/`; delete `state.json` there to allow more attempts the
+same day after a fix. The drive path is in `~/.config/instagram-refresh/tracker-path`, and
+a Mac without that file never runs the job.
+
+Before writing to the database, the refresh also checks the new report against the one it
+was built from. Daily values older than the 14-day recheck, finished months and the weekly
+backfill must be unchanged.
+
+The Google
 Sheet is a retained historical reference after database cutover; no dashboard query
 reads it. A browser sign-in or source-layout failure preserves the previous database
 report and is reported as failed. A successful API collection is separate from a
