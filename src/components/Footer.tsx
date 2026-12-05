@@ -4,6 +4,7 @@ import Image from 'next/image'
 import Link from 'next/link'
 import { cn } from '@/lib/utils'
 import { useTodayISO } from '@/lib/today'
+import { Wordmark } from './Wordmark'
 
 const socialLinks = [
   {
@@ -114,9 +115,7 @@ export function Footer() {
                   aria-hidden="true"
                 />
               </div>
-              <span className="font-display text-2xl uppercase tracking-tight text-white group-hover:text-heat-jalapeno transition-colors">
-                Let&apos;s Pepper
-              </span>
+              <Wordmark className="text-2xl" />
             </Link>
             <p className="text-sm text-zinc-500 max-w-xs">
               Player-owned grass volleyball tournaments with strong fields, useful

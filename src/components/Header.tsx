@@ -8,6 +8,7 @@ import { cn } from '@/lib/utils'
 import { MOTION } from '@/lib/motion'
 import { nextOpenEvent } from '@/lib/tournaments'
 import { useTodayISO } from '@/lib/today'
+import { Wordmark } from './Wordmark'
 
 const baseNavLinks: { href: string; label: string; highlight?: boolean }[] = [
   { href: '/#series', label: 'The Series' },
@@ -92,9 +93,7 @@ export function Header() {
                 aria-hidden="true"
               />
             </div>
-            <span className="font-display text-xl sm:text-2xl uppercase tracking-tight text-white group-hover:text-heat-jalapeno transition-colors">
-              Let&apos;s Pepper
-            </span>
+            <Wordmark className="text-xl sm:text-2xl" />
           </Link>
 
           {/* Desktop Navigation. Starts at lg: below ~1000px the logo and six
