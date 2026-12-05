@@ -1,21 +1,25 @@
 {
   "version": 1,
   "surface": "website",
-  "reviewedAt": "2026-11-19T15:06:51.263Z",
-  "reviewedBy": "Claude Opus 5.5 (Claude Code), for Nino Chavez",
-  "method": "No visible copy changed; the fingerprint moved with API-route validation strings and a new lib module. Walked preview api-input-hardening.letspepper.pages.dev (8669a7c) headless and compared each page's visible text, after scrolling to the end, with letspepper.com: identical on /, /flavors/poblano-open, /gallery, the Jalapeno Open July 2026 album, /vote, /awards, /photo-vote, /predictions and /hot-takes. /flavors/jalapeno-open, /flavors/bell-pepper-open and /standings differ only in the Rally HQ sections (FINAL badge, champion, stat leaders), because previews carry no RALLY_HQ_API_KEY; the earlier warm-gallery-caption preview shows the same. The photo page and its download (200, attachment) were checked; the album ZIP link answers 503 on the preview until ZIP_SIGNING_SECRET is set.",
+  "reviewedAt": "2026-12-05T16:15:14.758Z",
+  "reviewedBy": "Claude Fable 5.2 (Claude Code), for Nino Chavez",
+  "method": "The words did not change: the name in the header and footer is now split across elements so each P can carry a heat color. Walked preview feat-wordmark-three-heats.letspepper.pages.dev (8069fe4) headless at 1280 and 390 wide. On /, /about, /standings, /gallery, the three event pages, /faq, /predictions, /rankings, /awards, /hot-takes, /vote, /photo-vote and /waiver the header and footer text is identical to letspepper.com, the name reads Let's Pepper with the three P's in Bell green, Poblano yellow and Jalapeno orange, and the home link still announces Let's Pepper - Home. Hovering the name no longer recolors it.",
   "fingerprint": "copy",
-  "sourceDigest": "sha256:caa19c7ae5f5312e0857effce4f27704dc56f8539102467b6082ab93edb86314",
-  "sourceFiles": 121,
+  "sourceDigest": "sha256:fcebee6eaceb2e9790bc28a26ed00fb4fe456dd063b7201003f7b697a4ad1839",
+  "sourceFiles": 122,
   "scope": [
     "home",
-    "events",
+    "about",
     "standings",
     "gallery",
-    "vote",
-    "awards",
-    "photo-vote",
+    "events",
+    "faq",
     "predictions",
-    "hot-takes"
+    "rankings",
+    "awards",
+    "hot-takes",
+    "vote",
+    "photo-vote",
+    "waiver"
   ]
 }
