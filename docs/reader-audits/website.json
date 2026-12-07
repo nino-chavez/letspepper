@@ -1,11 +1,11 @@
 {
   "version": 1,
   "surface": "website",
-  "reviewedAt": "2026-12-05T16:15:14.758Z",
+  "reviewedAt": "2026-12-07T02:51:17.794Z",
   "reviewedBy": "Claude Fable 5.2 (Claude Code), for Nino Chavez",
-  "method": "The words did not change: the name in the header and footer is now split across elements so each P can carry a heat color. Walked preview feat-wordmark-three-heats.letspepper.pages.dev (8069fe4) headless at 1280 and 390 wide. On /, /about, /standings, /gallery, the three event pages, /faq, /predictions, /rankings, /awards, /hot-takes, /vote, /photo-vote and /waiver the header and footer text is identical to letspepper.com, the name reads Let's Pepper with the three P's in Bell green, Poblano yellow and Jalapeno orange, and the home link still announces Let's Pepper - Home. Hovering the name no longer recolors it.",
+  "method": "The words did not change: the apostrophe of the name in the header and footer is now a drawn chili, and the typed apostrophe stays in the text at no size. Walked preview feat-wordmark-chili-apostrop.letspepper.pages.dev (89d2879) headless at 1280 and 390 wide. On /, /about, /standings, /gallery, the three event pages, /faq, /predictions, /rankings, /awards, /hot-takes, /vote, /photo-vote and /waiver the header and footer name reads \"Let's Pepper\" as text, the same as letspepper.com, the home link keeps its label, and the chili is drawn in the name's own white at .297em wide. Read the header and footer captures at both widths.",
   "fingerprint": "copy",
-  "sourceDigest": "sha256:fcebee6eaceb2e9790bc28a26ed00fb4fe456dd063b7201003f7b697a4ad1839",
+  "sourceDigest": "sha256:b6e26e15ccdd80cddcdd1dfa8cd71aee3db7ac98640b8686a0cba9b849de5199",
   "sourceFiles": 122,
   "scope": [
     "home",
