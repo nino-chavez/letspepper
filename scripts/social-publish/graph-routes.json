@@ -111,6 +111,18 @@
         "STORIES"
       ],
       "strict_media_types": true
+    },
+    "630-bwi-gold-story-20261213": {
+      "reason": "Nino, December 13, 2026 (~00:30 ET, in chat): \"generate a story card for the teams that are still in gold and schedule it for 6am eastern and tag the coaches and staff for the teams\". 630 standing API default applies. Exactly one Instagram image Story, December 13 at 06:00 America/New_York: the In Gold card (16-3, 17-1, 17-3 from AES results read 00:35 ET), file create/campaigns/boys-winter-invitational-2026-12-11/release/sun-gold-story/gold-teams.png (SHA-256 3142e9c15f7c2502317ad0306b79c6df138387465f0eb5f5f68fef9462243af7). user_tags: nick_maruyama, chellechavez_, coach_kyle_uhlir (team staff with known accounts). No caption, Collab invites or Facebook.",
+      "approved": "2026-12-13",
+      "accounts": [
+        "630"
+      ],
+      "expires": "2026-12-13",
+      "media_types": [
+        "STORIES"
+      ],
+      "strict_media_types": true
     }
   }
 }
