@@ -1,121 +1,71 @@
 /**
- * Alt text for one gallery-announce photo, derived from the site's existing AI
- * caption (e.g. "Players in blue and yellow jerseys stand in a line on the
- * court, with some looking down.") rather than written fresh — the caption is
- * already a factual, model-generated description with no guessed identity
- * (see the photography repo's reader-contract.json: "never aesthetic filler,
- * guessed identity, or uncertain detection stated as fact").
+ * Alt text for one gallery-announce photo. It never carries a jersey number, and never a
+ * player or school name lifted from a caption, because many subjects here are minors.
  *
- * Two things the caption must never carry into alt text, both because many
- * subjects here are minors:
- *   1. A jersey number ("number 3", "#12", "No. 7") — these read as
- *      identifying even without a name attached.
- *   2. `visible_text` — garment/signage text the ingest model transcribes
- *      (player surnames on jersey backs, school names). It is captured during
- *      ingest but is NOT part of the persisted PHOTO_COLUMNS select and is NOT
- *      exposed by the public /api/album-photos endpoint (checked in the
- *      photography repo's src/lib/ai/ingest-extraction.ts and
- *      src/lib/supabase/columns.ts, 2026-09-25) — build-gallery-announce.mjs
- *      has no read path to it. So this module can strip it when a caller
- *      DOES have it (e.g. a future direct DB read), and otherwise falls back
- *      to a generic capitalized-token backstop below. That backstop is a
- *      defensive net, not a verified name filter — say so in any report that
- *      cites it.
+ * Three sources, in order:
+ *   1. `alt_text` — the photography site's own screen-reader sentence, written for this job
+ *      with no numbers or names (contract: that repo's src/lib/ai/alt-text-contract.ts).
+ *      /api/album-photos returns it on every photo row in page mode, which is the mode
+ *      build-gallery-announce.mjs reads. Checked live 2026-12-15: present on all 393 photos of
+ *      the 6 most recent albums, no digit in any of them.
+ *   2. `caption` — for a row without a usable `alt_text`. The caption is search metadata and
+ *      names every legible jersey number on purpose, so only its opening sentences that need
+ *      no editing are used.
+ *   3. GENERIC_ALT_TEXT — when the caption's first sentence is not usable either. Sending no
+ *      alt text instead would leave Instagram to generate its own, which nobody here reviews.
  *
- * The backstop: strip any run of 2+ consecutive Title-Case words that isn't
- * the sentence's first word and isn't on the small caption vocabulary this
- * site's captions actually use (colors, jersey/court words) — that shape
- * ("Sikora Lewis", "Wilson Park") is what a name or a proper noun the source
- * didn't intend looks like; an ordinary volleyball caption doesn't produce it.
+ * Nothing here deletes words from a sentence. Until 2026-12-15 this module cut the numbers and
+ * names out of the caption with patterns. Album vKoEKp queued "including and, huddle" and left
+ * "player 30" and "numbers 2 and 18" in, because no list of patterns covers how a caption can
+ * phrase a number. A sentence is now used whole or not at all.
  */
-
-const JERSEY_PATTERNS = [
-  /\bwith\s+(?:the\s+)?number\s+\d+\b/gi,
-  /\bnumber\s+\d+\b/gi,
-  /\bno\.?\s*\d+\b/gi,
-  /#\d+\b/g,
-]
-
-// Common vocabulary this site's AI captions actually use, so the Title-Case
-// backstop doesn't strip ordinary description words. Not exhaustive by design —
-// it only needs to cover what these captions say, not general English.
-const CAPTION_VOCAB = new Set([
-  'players', 'player', 'a', 'the', 'in', 'on', 'with', 'and', 'of', 'stand', 'stands',
-  'standing', 'stood', 'line', 'court', 'some', 'looking', 'down', 'up', 'jerseys',
-  'jersey', 'blue', 'black', 'white', 'yellow', 'orange', 'green', 'red', 'purple',
-  'gray', 'grey', 'trim', 'polished', 'knee', 'pads', 'pad', 'warmup', 'warming',
-  'sets', 'setting', 'digs', 'digging', 'spikes', 'spiking', 'serves', 'serving',
-  'blocks', 'blocking', 'net', 'ball', 'volleyball', 'gym', 'sideline', 'bench',
-])
-
-function stripJerseyNumbers(text) {
-  let out = text
-  for (const re of JERSEY_PATTERNS) out = out.replace(re, '')
-  return out
-}
-
-// Measured live against Re7kho 2026-09-25: the site's own AI caption quoted a banner
-// verbatim — 'Players ... celebrate ... A banner reads "CENTRAL CATHOLIC TIGERS."' —
-// which is exactly visible_text (signage) reaching alt text through the caption itself,
-// with no structured visible_text field available to diff against (see module header).
-// Any quoted span in one of these captions is a literal on-scene transcription, so it
-// and its lead-in clause ("A banner reads") are stripped unconditionally.
-const QUOTED_TEXT_CLAUSE = /[,.]?\s*(?:with\s+)?(?:a |the )?(?:banner|sign|scoreboard|jersey|shirt)[^,."]{0,20}reads?\s*[:,]?\s*["“][^"”]*["”][.,]?/gi
-const BARE_QUOTED_TEXT = /["“][^"”]*["”]/g
-
-export function stripQuotedSignage(text) {
-  return text.replace(QUOTED_TEXT_CLAUSE, '').replace(BARE_QUOTED_TEXT, '')
-}
-
-/** Strips any token in `terms` (whole-word, case-insensitive) — for a caller that DOES have visible_text. */
-export function stripVisibleText(text, terms = []) {
-  let out = text
-  for (const term of terms) {
-    if (!term || typeof term !== 'string') continue
-    out = out.replace(new RegExp(`\\b${term.trim().replace(/[.*+?^${}()|[\]\\]/g, '\\$&')}\\b`, 'gi'), '')
-  }
-  return out
-}
-
-/** Defensive backstop when visible_text isn't available: strip runs of 2+ Title-Case words not in CAPTION_VOCAB. */
-export function stripLikelyNames(text) {
-  return text.replace(/\b([A-Z][a-z]+)((?:\s+[A-Z][a-z]+)+)\b/g, (whole, first, rest, offset) => {
-    if (offset === 0) return whole // sentence-initial capitalization ("Players...") is not a name
-    const words = (first + rest).trim().split(/\s+/)
-    const allVocab = words.every((w) => CAPTION_VOCAB.has(w.toLowerCase()))
-    return allVocab ? whole : ''
-  })
-}
-
-function tidy(text) {
-  const cleaned = text
-    .replace(/\s+/g, ' ')
-    .replace(/\s+([,.])/g, '$1')
-    .replace(/,\s*,/g, ',')
-    .replace(/,\s*\./g, '.')
-    .replace(/\(\s*\)/g, '')
-    .replace(/,\s*$/, '') // a trailing comma left by a stripped clause is not a sentence end
-    .trim()
-  // stripQuotedSignage can remove the sentence that carried the final period (e.g. 'X. A
-  // banner reads "Y."' loses its whole second sentence, period included) — restore one so
-  // alt text doesn't read as cut off mid-thought.
-  return cleaned && !/[.!?]$/.test(cleaned) ? `${cleaned}.` : cleaned
-}
 
 const IG_ALT_TEXT_MAX = 1000
 
+export const GENERIC_ALT_TEXT = 'A photo from this gallery.'
+
+const NUMBER_WORDS = 'zero|one|two|three|four|five|six|seven|eight|nine|ten|eleven|twelve|thirteen|fourteen|fifteen|sixteen|seventeen|eighteen|nineteen|twenty|thirty|forty|fifty|sixty|seventy|eighty|ninety'
+const SPELLED_JERSEY_NUMBER = new RegExp(`\\b(?:numbers?|numbered|players?|jerseys?)\\s+(?:${NUMBER_WORDS})\\b`, 'i')
+
+/** Any digit counts as a jersey number, the same rule as the photography repo's contract. */
+export function namesJerseyNumber(text) {
+  return /\p{N}/u.test(text) || SPELLED_JERSEY_NUMBER.test(text)
+}
+
+// The words this site's captions open a sentence with (measured over 313 captions, 2026-12-15).
+// A closed list, because a capital on the first word cannot tell "Spectators" from a surname.
+const OPENERS = 'A|An|The|One|Two|Three|Four|Five|Six|Several|Player|Players|Teammates|Coaches|Spectators|Another|Other'
+const OPENS_PLAINLY = new RegExp(`^(?:${OPENERS})\\s`)
+const SENTENCE_BREAK = new RegExp(`(?<=[.!?])\\s+(?=(?:${OPENERS})\\s)`)
+
+function usableSentence(sentence) {
+  return OPENS_PLAINLY.test(sentence) &&
+    /[.!?]$/.test(sentence) && // no end mark means the caption was cut off
+    !/\b(?:vs|no)\.$/i.test(sentence) && // "... vs." is an abbreviation, not a sentence end
+    !/\s\S*\p{Lu}/u.test(sentence) && // a capital past the first word: a name, a school, signage
+    !/["“”]|(?:^|\s)['‘]/.test(sentence) && // quoted text is signage read off the photo
+    !namesJerseyNumber(sentence)
+}
+
 /**
- * Build one photo's alt text from its site caption. `visibleText` is optional
- * (see module header — no current read path supplies it); passing it makes the
- * strip exact instead of relying on the Title-Case backstop.
+ * The caption's opening sentences, up to the first one that cannot be used as written, or null
+ * when that is the first. It stops there rather than skipping ahead: a later sentence leans on
+ * the one before it ("Another player ..."), and a quote can run across a sentence break.
  */
-export function altTextFromCaption(caption, { visibleText = [] } = {}) {
-  if (!caption || typeof caption !== 'string') return null
-  let out = stripJerseyNumbers(caption)
-  out = stripQuotedSignage(out)
-  out = stripVisibleText(out, visibleText)
-  out = stripLikelyNames(out)
-  out = tidy(out)
-  if (!out) return null
-  return out.length > IG_ALT_TEXT_MAX ? `${out.slice(0, IG_ALT_TEXT_MAX - 1)}…` : out
+export function altTextFromCaption(caption) {
+  if (typeof caption !== 'string') return null
+  let out = ''
+  for (const sentence of caption.replace(/\s+/g, ' ').trim().split(SENTENCE_BREAK)) {
+    const next = out ? `${out} ${sentence}` : sentence
+    if (!usableSentence(sentence) || next.length > IG_ALT_TEXT_MAX) break
+    out = next
+  }
+  return out || null
+}
+
+/** Alt text for one /api/album-photos row. Always a non-empty string with no jersey number. */
+export function altTextForPhoto(photo) {
+  const written = typeof photo?.alt_text === 'string' ? photo.alt_text.trim() : ''
+  if (written && written.length <= IG_ALT_TEXT_MAX && !namesJerseyNumber(written)) return written
+  return altTextFromCaption(photo?.caption) ?? GENERIC_ALT_TEXT
 }

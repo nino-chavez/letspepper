@@ -24,9 +24,9 @@
  *
  * Photo selection is delegated to select-gallery-photos.mjs (default) or
  * whatever module `--strategy <path>` points at, on purpose — see that
- * file's header. Alt text is derived per photo from the site's own AI
- * caption (alt-text.mjs). The caption is built by gallery-announce-caption.mjs
- * from facts only.
+ * file's header. Alt text per photo is the site's own `alt_text` sentence
+ * (alt-text.mjs, which also owns the fallback for a photo without one). The
+ * caption is built by gallery-announce-caption.mjs from facts only.
  *
  * Flags:
  *   --album-key <key>     required. The album's key (e.g. Re7kho).
@@ -80,12 +80,12 @@ import { fileURLToPath, pathToFileURL } from 'node:url'
 import { tmpdir } from 'node:os'
 import { execFileSync } from 'node:child_process'
 import selectGalleryPhotosDefault, { selectGalleryPhotosByCaption } from './select-gallery-photos.mjs'
-import { altTextFromCaption } from './alt-text.mjs'
+import { altTextForPhoto } from './alt-text.mjs'
 import { buildGalleryAnnounceCaption, shortAlbumName } from './gallery-announce-caption.mjs'
 import { isCollegeAlbum, lookupCollegeResult } from './rotation-result.mjs'
 import { schoolTagsForAlbum } from './school-tags.mjs'
 import { readLive } from './seed-kv.mjs'
-import { notify, heldNotification, nextAllowedSlot, reviewUrlFor, reviewCancelUrlFor } from './notify.mjs'
+import { notify, heldNotification, nextAllowedSlot, parseAllowedHours, reviewUrlFor, reviewCancelUrlFor } from './notify.mjs'
 import { loadRoutes, standingEntry } from './route-gate.mjs'
 import { companionStoryText, companionStoryHtml, companionStoryItem, renderCompanionStoryImage } from './companion-story.mjs'
 import { cfLarge as cfLargeSource, galleryPhotoSource, r2PutPhoto } from './gallery-photo-source.mjs'
@@ -102,9 +102,6 @@ const IG_CAROUSEL_MAX = 10
 // edge" (x) / "top edge" (y) of the published image.
 const SCHOOL_TAG_POSITIONS = [{ x: 0.08, y: 0.92 }, { x: 0.92, y: 0.92 }]
 const DEFAULT_HOLD_HOURS = 2 // Nino, 2026-09-26: "2 hours" (was 12)
-const DEFAULT_ALLOWED_HOURS_UTC = [17, 22] // mirrors worker/wrangler.jsonc's ALLOWED_HOURS_UTC var — this
-// script cannot read the live Worker config, so it mirrors the tracked default; override with
-// process.env.ALLOWED_HOURS_UTC (comma-separated) if the two ever need to differ for a test.
 
 function parseArgs(argv) {
   return Object.fromEntries(argv.reduce((a, t, i, arr) => {
@@ -282,15 +279,6 @@ function resolveReviewKey() {
   }
 }
 
-/** This script cannot read the live Worker's ALLOWED_HOURS_UTC var, so it mirrors the
- * tracked default (see DEFAULT_ALLOWED_HOURS_UTC above) unless a test overrides it. */
-function allowedHoursUtc() {
-  const raw = process.env.ALLOWED_HOURS_UTC
-  if (!raw) return DEFAULT_ALLOWED_HOURS_UTC
-  const hours = raw.split(',').map(Number).filter((n) => Number.isFinite(n))
-  return hours.length ? hours : DEFAULT_ALLOWED_HOURS_UTC
-}
-
 /** The console line printed after a real (non-dry-run) append — reworded 2026-09-26: the
  * campaign's standing route already exists in graph-routes.json and the photography repo's
  * publish-album.ts runs seed-kv.mjs immediately after this builder, so the original
@@ -420,12 +408,14 @@ export async function main(argv = process.argv.slice(2)) {
   const now = new Date()
   const holdUntil = new Date(now.getTime() + holdHours * 3600_000).toISOString()
   // The item's ACTUAL earliest publish time — eligibleNow() in worker/src/index.js gates a
-  // scheduledAt item on this timestamp alone, at any hour, never on ALLOWED_HOURS_UTC. Nino,
-  // 2026-09-26: "the post goes out at the first ALLOWED_HOURS_UTC slot at or after holdUntil"
+  // scheduledAt item on this timestamp alone, at any hour, never on ALLOWED_HOURS_CENTRAL.
+  // Nino, 2026-09-26: the post goes out at the first allowed slot at or after holdUntil
   // — that used to be true only of the HELD alert's claim, not of the code (scheduledAt was
   // set equal to holdUntil, so a hold clearing at 2am would publish at 2am, any hour). Fixed
   // here so the alert's "Posts <slot>" title is no longer a claim the Worker can contradict.
-  const nextSlot = nextAllowedSlot(holdUntil, allowedHoursUtc())
+  // This script cannot read the live Worker's var, so it uses the shared default unless the
+  // environment overrides it; notify.test.mjs fails if that default and wrangler.jsonc differ.
+  const nextSlot = nextAllowedSlot(holdUntil, parseAllowedHours(process.env.ALLOWED_HOURS_CENTRAL))
 
   // Children: real R2 hosting for a live build. HDR rows fetch the photography
   // site's JPEG and copy its bytes directly to R2; dry runs only name that source.
@@ -433,7 +423,7 @@ export async function main(argv = process.argv.slice(2)) {
   for (let i = 0; i < picks.length; i++) {
     const p = picks[i]
     const n = String(i + 1).padStart(2, '0')
-    const altText = altTextFromCaption(p.caption)
+    const altText = altTextForPhoto(p)
     const source = galleryPhotoSource(p, site)
     const hosted = dryRun
       ? { url: source.url, source }

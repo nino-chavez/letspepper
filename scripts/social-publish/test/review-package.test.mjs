@@ -125,7 +125,7 @@ test('the Worker refuses changed hosted bytes before any Graph container request
       if (String(url).startsWith('https://media.invalid/')) return new Response('replaced-bytes')
       graphCalls++; throw new Error('Graph must not be reached')
     }
-    const response = await worker.fetch(new Request('https://worker.invalid/run?key=trigger&force=1'), { QUEUE: kv, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: 'selected', ALLOWED_HOURS_UTC: '0' })
+    const response = await worker.fetch(new Request('https://worker.invalid/run?key=trigger&force=1'), { QUEUE: kv, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: 'selected', ALLOWED_HOURS_CENTRAL: '0' })
     assert.equal(response.status, 200); assert.equal(graphCalls, 0)
     const saved = JSON.parse(await kv.get('selected')).items[0]
     assert.equal(saved.status, 'error'); assert.match(saved.error, /hosted reviewed media bytes/)
@@ -216,7 +216,7 @@ const scheduledFixture = (root, text, id) => {
 const workerFixture = items => {
   const values=new Map([['selected',JSON.stringify({event:'selected',meta:{route:{reason:'Test fixture route only.',approved:'2026-10-18',accounts:['letspepper']}},items})]])
   const kv={get:async key=>values.get(key)??null,put:async(key,value)=>values.set(key,value)}
-  return {kv,env:{QUEUE:kv,TRIGGER_KEY:'trigger',ACTIVE_EVENTS:'selected',ALLOWED_HOURS_UTC:'0',IG_ACCESS_TOKEN:'TEST_ONLY_NOT_A_CREDENTIAL'},items:()=>JSON.parse(values.get('selected')).items}
+  return {kv,env:{QUEUE:kv,TRIGGER_KEY:'trigger',ACTIVE_EVENTS:'selected',ALLOWED_HOURS_CENTRAL:'0',IG_ACCESS_TOKEN:'TEST_ONLY_NOT_A_CREDENTIAL'},items:()=>JSON.parse(values.get('selected')).items}
 }
 const runWorker=fixture=>worker.fetch(new Request('https://worker.invalid/run?key=trigger&force=1'),fixture.env)
 const graphOK=url=>new Response(JSON.stringify(String(url).includes('status_code')?{status_code:'FINISHED'}:{id:String(url).includes('media_publish')?'published':'container'}),{headers:{'Content-Type':'application/json'}})

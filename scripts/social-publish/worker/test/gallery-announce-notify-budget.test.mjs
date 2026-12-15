@@ -58,7 +58,7 @@ async function runQueue(queue, fetchImpl, envOverrides = {}) {
     const response = await worker.fetch(
       new Request('https://worker.example.test/run?key=trigger&force=1'),
       { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', FB_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger',
-        ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0', NTFY_TOPIC, ...envOverrides },
+        ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0', NTFY_TOPIC, ...envOverrides },
     )
     assert.equal(response.status, 200)
     return JSON.parse(await kv.get(EVENT))
@@ -163,7 +163,7 @@ test('other events on this shared Worker never notify, even on success', async (
   globalThis.fetch = fetchImpl
   try {
     await worker.fetch(new Request('https://worker.example.test/run?key=trigger&force=1'),
-      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: 'cutting-board-announce', ALLOWED_HOURS_UTC: '0', NTFY_TOPIC })
+      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: 'cutting-board-announce', ALLOWED_HOURS_CENTRAL: '0', NTFY_TOPIC })
   } finally { globalThis.fetch = originalFetch }
   assert.equal(ntfyCalls.length, 0)
 })
@@ -237,7 +237,7 @@ test('/status counts an item whose holdUntil has already passed as pending, not 
   })
   const res = await worker.fetch(
     new Request('https://worker.example.test/status?key=trigger'),
-    { QUEUE: kv, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0' },
+    { QUEUE: kv, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0' },
   )
   const body = await res.json()
   const ev = body.events[EVENT]
@@ -258,7 +258,7 @@ test('/status counts a carousel waiting for the Collab choice on its own, never 
   })
   const res = await worker.fetch(
     new Request('https://worker.example.test/status?key=trigger'),
-    { QUEUE: kv, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0' },
+    { QUEUE: kv, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0' },
   )
   const ev = (await res.json()).events[EVENT]
   assert.equal(ev.awaitingCollab, 1)

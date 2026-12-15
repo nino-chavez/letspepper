@@ -7,7 +7,7 @@
  * (../../SWEEP.md).
  *
  * Hourly publisher. GLOBAL cadence with EVENT PRIORITY:
- *   - At most ONE fresh campaign item per allowed slot → ALLOWED_HOURS_UTC sets
+ *   - At most ONE fresh campaign item per allowed slot → ALLOWED_HOURS_CENTRAL sets
  *     the daily cap (default 2 slots = 2/day total, ACROSS all events — not per
  *     event). A single item may publish to both Instagram and its paired
  *     Facebook Page; each destination keeps independent state.
@@ -16,7 +16,7 @@
  *     older events only backfill when the newer one has nothing pending.
  *   - Per-item scheduledAt (optional): an item carrying scheduledAt posts only
  *     when DUE (scheduledAt <= now), earliest-first, at ANY hour — its timestamp
- *     is the gate, NOT ALLOWED_HOURS_UTC. Items WITHOUT scheduledAt keep the slot
+ *     is the gate, NOT ALLOWED_HOURS_CENTRAL. Items WITHOUT scheduledAt keep the slot
  *     cadence above. This lets a dated campaign (one planned post/day) run on the
  *     same worker as a faithful cloud twin of the local launchd drip.
  *   - In-flight containers (slow transcode) resume ANY hour, so a started post
@@ -51,7 +51,7 @@
  *                      50/invocation; raise it once the account's plan is
  *                      confirmed Paid — see SETUP.md "Cloudflare plan").
  *   ACTIVE_EVENTS      comma-separated slugs, HIGHEST PRIORITY (newest) FIRST (var)
- *   ALLOWED_HOURS_UTC  comma-separated UTC hours = daily slots/cap (var)
+ *   ALLOWED_HOURS_CENTRAL  comma-separated America/Chicago hours = daily slots/cap (var)
  *   SWEEP_ENABLED, SWEEP_LOOKBACK_DAYS, SWEEP_AUTOREPLY, REGISTRATION_URL,
  *   NOTIFY_WEBHOOK_URL the engagement sweep's switches, reply link and digest webhook
  *                      (vars/secret — see SWEEP.md)
@@ -94,14 +94,13 @@ import { assertWorkerBinding, assertWorkerBindingFields, mediaVerificationUnavai
 import { collaboratorParams, userTagsParams, tagParams } from '../../tag-params.mjs'
 import {
   notify, postedNotification, failedNotification, vetoedNotification,
-  chicagoLabel, reviewUrlFor,
+  chicagoLabel, inAllowedHour, parseAllowedHours, reviewUrlFor,
 } from '../../notify.mjs'
 import { veto } from '../../veto-shape.mjs'
 import { shortAlbumName } from '../../gallery-announce-caption.mjs'
 import { INSIGHTS_CRON, STORIES_CRON, runInsights, runStories, runPostHistory, insightsStatus } from './insights.js'
 
 const GRAPH = 'https://graph.facebook.com/v25.0'
-const DEFAULT_ALLOWED_HOURS_UTC = [16, 23] // 11a, 6p CDT → 2/day
 const DEFAULT_SUBREQUEST_BUDGET = 40
 
 // Thrown by a carousel build step when spending its next subrequest would exceed the
@@ -171,10 +170,7 @@ const ACCOUNTS = {
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 const list = (s) => (s || '').split(',').map((x) => x.trim()).filter(Boolean)
 const events = (env) => list(env.ACTIVE_EVENTS)
-const allowedHours = (env) => {
-  const h = list(env.ALLOWED_HOURS_UTC).map(Number).filter((n) => !Number.isNaN(n))
-  return h.length ? h : DEFAULT_ALLOWED_HOURS_UTC
-}
+const allowedHours = (env) => parseAllowedHours(env.ALLOWED_HOURS_CENTRAL)
 
 async function api(token, path, params, method = 'POST') {
   const body = new URLSearchParams({ ...params, access_token: token })
@@ -1000,7 +996,7 @@ async function run(env, force = false) {
   // 2) Fresh post. Scheduled items gate on their own scheduledAt (any hour);
   //    legacy items gate on the allowed-hour slot. force=1 opens the slot for
   //    legacy items but never overrides a scheduled item's future scheduledAt.
-  const hourAllowed = force || allowedHours(env).includes(new Date().getUTCHours())
+  const hourAllowed = force || inAllowedHour(new Date(), allowedHours(env))
   for (const ev of evs) { const r = await postDuePending(env, ev, hourAllowed, budget); if (r) return [r] }
   return [{ note: 'nothing due in any active event' }]
 }
@@ -1275,7 +1271,7 @@ export default {
     }
     if (url.pathname === '/status') {
       if (!authed) return new Response('forbidden', { status: 403 })
-      const out = { allowedHoursUTC: allowedHours(env), priorityOrder: events(env), events: {} }
+      const out = { allowedHoursCentral: allowedHours(env), priorityOrder: events(env), events: {} }
       for (const ev of events(env)) {
         const q = await loadQueue(env, ev)
         if (!q) { out.events[ev] = 'no queue'; continue }

@@ -66,7 +66,7 @@ async function runQueue(queue, fetchImpl, envOverrides = {}) {
     const response = await worker.fetch(
       new Request('https://worker.example.test/run?key=trigger&force=1'),
       { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger',
-        ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0', ...envOverrides },
+        ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0', ...envOverrides },
     )
     assert.equal(response.status, 200)
     return JSON.parse(await kv.get(EVENT))
