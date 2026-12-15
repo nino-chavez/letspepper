@@ -119,7 +119,7 @@
         "VB",
         "JCA",
         "ACC",
-        "JVA"
+        "JVA", "MOD"
       ],
       "denyTerms": [],
       "maxWordsPerText": 55
