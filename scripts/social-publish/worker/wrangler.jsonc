@@ -7,7 +7,7 @@
   // operator flips them, because nino.chavez.photo's publish path has never been
   // exercised and the campaign's rule is to confirm `announce` lands first.
   // announce carries scheduledAt 2026-08-12T01:00Z, so it fires at that tick and
-  // is NOT gated by ALLOWED_HOURS_UTC. See
+  // is NOT gated by ALLOWED_HOURS_CENTRAL. See
   // creative/campaigns/cutting-board-announce.md.
   //
   // poblano-2026-cancellation stays listed and stays inert. DISARMED 2026-07-28 —
@@ -22,7 +22,7 @@
   //
   // Hourly cron: each run finishes any in-flight container, then posts at most
   // ONE due item. Items carrying scheduledAt fire at their planned time
-  // (scheduledAt gates them, NOT ALLOWED_HOURS_UTC). This worker replaced the
+  // (scheduledAt gates them, NOT ALLOWED_HOURS_CENTRAL). This worker replaced the
   // local launchd drip (com.letspepper.reels, disabled at cutover) as the sole poster.
   //
   // Daily cron (added 2026-10-15): "30 14 * * *" runs ONLY the read-only Instagram
@@ -62,14 +62,14 @@
     // gallery-announce (added 2026-09-25, source change only — this Worker has NOT
     // been deployed with it): Nino's standing "gallery announcements" route
     // (see graph-routes.json). Every item carries scheduledAt — since 2026-09-26,
-    // the first slot in THIS var (ALLOWED_HOURS_UTC) at or after the item's holdUntil,
+    // the first slot in THIS var (ALLOWED_HOURS_CENTRAL) at or after the item's holdUntil,
     // not holdUntil itself (a fix: it used to equal holdUntil, so a hold clearing at
     // 2am would publish at 2am; the HELD phone alert now promises a specific slot, so
     // the code has to actually honor it — see notify.mjs's nextAllowedSlot and
     // build-gallery-announce.mjs's own comment). scheduledAt is still the ONLY gate —
-    // any hour, never ALLOWED_HOURS_UTC directly — this listing is safe the moment
+    // any hour, never ALLOWED_HOURS_CENTRAL directly — this listing is safe the moment
     // items exist because their scheduledAt is already computed FROM this var at
-    // build time. Changing ALLOWED_HOURS_UTC does not retroactively move an already-
+    // build time. Changing ALLOWED_HOURS_CENTRAL does not retroactively move an already-
     // built item's scheduledAt — it only affects the NEXT album's build.
     // seed-kv.mjs --event gallery-announce --append --put has not been run, so
     // this Worker's KV holds no "gallery-announce" key at all. loadQueue() returns
@@ -77,10 +77,12 @@
     // Three approved 630 Stories for the Nov 8 tryout, Nov 3, 5 and 8 at 09:00 America/Chicago.
     // Content is scoped by its STORIES-only route; seeding supplies the items.
     "ACTIVE_EVENTS": "630-bwi-gold-story-20261213,630-volleykids-20261103,630-girls-final-tryout-20261108,630-nick-approved-stories-20261029,630-block-coaching-20261022,630-practice-education-20261013,skin-abrasions,gallery-announce,cutting-board-announce,poblano-2026-cancellation",
-    // UTC posting slots — the daily cap for LEGACY (no-scheduledAt) items only.
-    // The cancellation item carries no scheduledAt, so it IS gated by these hours
-    // once an operator flips it to pending: 17 = noon CDT, 22 = 5p CDT.
-    "ALLOWED_HOURS_UTC": "17,22",
+    // Posting slots as America/Chicago hours, noon and 5pm all year — the daily cap for
+    // LEGACY (no-scheduledAt) items only. The cancellation item carries no scheduledAt, so it
+    // IS gated by these hours once an operator flips it to pending. Was ALLOWED_HOURS_UTC
+    // "17,22" until 2026-12-15, which is 11am and 4pm Central from November to March. Keep
+    // equal to DEFAULT_ALLOWED_HOURS_CENTRAL in ../notify.mjs, which the local builder uses.
+    "ALLOWED_HOURS_CENTRAL": "12,17",
     // --- engagement sweep (see SWEEP.md) ---
     "SWEEP_ENABLED": "0",          // OFF for the finale migration — posting only; flip to "1" to re-enable the comment sweep
     "SWEEP_LOOKBACK_DAYS": "14",   // only sweep media newer than this

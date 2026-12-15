@@ -1,8 +1,9 @@
 import assert from 'node:assert/strict'
 import test from 'node:test'
+import { readFileSync } from 'node:fs'
 import {
   asciiHeaderValue, buildNtfyRequest, buildActionsHeader, notify,
-  chicagoLabel, nextAllowedSlot, reviewUrlFor, reviewCancelUrlFor,
+  chicagoLabel, nextAllowedSlot, inAllowedHour, parseAllowedHours, DEFAULT_ALLOWED_HOURS_CENTRAL, reviewUrlFor, reviewCancelUrlFor,
   heldNotification, postedNotification, failedNotification, vetoedNotification,
 } from '../notify.mjs'
 
@@ -163,13 +164,55 @@ test('chicagoLabel: null for a missing or invalid input, never "Invalid Date"', 
 })
 
 test('nextAllowedSlot: rolls forward to the next same-day slot', () => {
-  // 2026-09-26T15:00Z (10 AM Central) is before both 17 and 22 UTC — same-day 17:00Z slot.
-  assert.equal(nextAllowedSlot('2026-09-26T15:00:00.000Z', [17, 22]), '2026-09-26T17:00:00.000Z')
+  // Daylight time, 10 AM Central: noon is 17:00Z, 5pm is 22:00Z.
+  assert.equal(nextAllowedSlot('2026-09-26T15:00:00.000Z'), '2026-09-26T17:00:00.000Z')
+  assert.equal(nextAllowedSlot('2026-09-26T17:00:00.000Z'), '2026-09-26T17:00:00.000Z', 'a hold ending on the slot takes that slot')
+  assert.equal(nextAllowedSlot('2026-09-26T17:00:00.001Z'), '2026-09-26T22:00:00.000Z')
 })
 
-test('nextAllowedSlot: rolls to the next day\'s first slot once every slot for the (UTC) day has passed', () => {
-  // 2026-09-26T23:30Z is after both 17:00Z and 22:00Z on its own UTC day (the 26th).
-  assert.equal(nextAllowedSlot('2026-09-26T23:30:00.000Z', [17, 22]), '2026-09-27T17:00:00.000Z')
+test('nextAllowedSlot: rolls to the next day\'s first slot once every slot for the Central day has passed', () => {
+  assert.equal(nextAllowedSlot('2026-09-26T23:30:00.000Z'), '2026-09-27T17:00:00.000Z')
+  // 2026-12-16T01:00Z is still 7pm on the 15th in Chicago.
+  assert.equal(nextAllowedSlot('2026-12-16T01:00:00.000Z'), '2026-12-16T18:00:00.000Z')
+})
+
+test('nextAllowedSlot: noon and 5pm Central in standard time too', () => {
+  assert.equal(nextAllowedSlot('2026-12-15T15:00:00.000Z'), '2026-12-15T18:00:00.000Z')
+  assert.equal(nextAllowedSlot('2026-12-15T18:30:00.000Z'), '2026-12-15T23:00:00.000Z')
+})
+
+test('nextAllowedSlot: the slot moves with each clock change', () => {
+  // Clocks go back 2026-11-01 and forward 2027-03-14, both at 2am Central.
+  assert.equal(nextAllowedSlot('2026-10-31T23:00:00.000Z'), '2026-11-01T18:00:00.000Z')
+  assert.equal(nextAllowedSlot('2027-03-13T23:30:00.000Z'), '2027-03-14T17:00:00.000Z')
+  // 2am does not exist on 2027-03-14, so that slot is the next day's.
+  assert.equal(nextAllowedSlot('2027-03-14T07:30:00.000Z', [2]), '2027-03-15T07:00:00.000Z')
+})
+
+test('nextAllowedSlot: every hour of a year lands on noon or 5pm Central, never in the past and never over 20 hours out', () => {
+  for (let t = Date.parse('2026-07-01T00:30:00Z'), end = t + 366 * 86_400_000; t < end; t += 3600_000) {
+    const slot = nextAllowedSlot(new Date(t).toISOString())
+    assert.match(chicagoLabel(slot), / (12|5):00 PM Central$/)
+    const wait = Date.parse(slot) - t
+    assert.ok(wait >= 0 && wait <= 20 * 3600_000, `${new Date(t).toISOString()} -> ${slot}`)
+  }
+})
+
+test('inAllowedHour: midnight in Chicago is hour 0', () => {
+  assert.equal(inAllowedHour(new Date('2026-12-15T06:10:00Z'), [0]), true)
+  assert.equal(inAllowedHour(new Date('2026-12-15T00:10:00Z'), [0]), false)
+})
+
+test('parseAllowedHours: reads the var, and falls back to the default when it names no hour', () => {
+  assert.deepEqual(parseAllowedHours('0, 9 ,17'), [0, 9, 17])
+  for (const raw of [undefined, '', ' , ', 'noon', '24', '-1', '9.5']) assert.deepEqual(parseAllowedHours(raw), DEFAULT_ALLOWED_HOURS_CENTRAL, String(raw))
+})
+
+test('the Worker config and the builder\'s default name the same hours', () => {
+  const config = readFileSync(new URL('../worker/wrangler.jsonc', import.meta.url), 'utf8')
+  const value = /^\s*"ALLOWED_HOURS_CENTRAL":\s*"([^"]*)"/m.exec(config)?.[1]
+  assert.deepEqual(value?.split(',').map(Number), DEFAULT_ALLOWED_HOURS_CENTRAL)
+  assert.doesNotMatch(config, /^\s*"ALLOWED_HOURS_UTC"/m, 'the old UTC var must not come back beside it')
 })
 
 test('reviewUrlFor: the review page link, key and id both URL-encoded, id as the fragment', () => {
@@ -200,7 +243,7 @@ test('heldNotification: leads with when it posts and how many photos, no account
   const n = heldNotification({
     shortName: 'JCA at ACC', photoCount: 10,
     holdUntilIso: '2026-09-27T03:08:00.000Z', // Sat 10:08 PM Central
-    nextSlotIso: '2026-09-27T17:00:00.000Z', // Sun 12:00 PM Central (first ALLOWED_HOURS_UTC slot at/after holdUntil)
+    nextSlotIso: '2026-09-27T17:00:00.000Z', // Sun 12:00 PM Central (first ALLOWED_HOURS_CENTRAL slot at/after holdUntil)
     reviewUrl: 'https://letspepper-reels-worker.biq.workers.dev/review?key=k#i',
     reviewCancelUrl: 'https://letspepper-reels-worker.biq.workers.dev/review/cancel?key=k&id=i',
   })

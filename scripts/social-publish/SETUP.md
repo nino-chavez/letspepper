@@ -12,7 +12,7 @@ build-queue.mjs          folder of media → queue/<event>.json (per-account, sc
 build-album-carousel.mjs gallery album → R2-hosted CAROUSEL queue/<event>.json
 build-gallery-announce.mjs  standing campaign: one album → held CAROUSEL, APPENDED to queue/gallery-announce.json
 select-gallery-photos.mjs   swappable photo-selection strategy for build-gallery-announce.mjs
-alt-text.mjs                derives Instagram/Facebook alt text from the site's own caption
+alt-text.mjs                picks Instagram/Facebook alt text: the site's alt_text, or a safe fallback
 gallery-announce-caption.mjs   facts-only caption template for build-gallery-announce.mjs (a college album also states the result)
 rotation-result.mjs         looks up a college album's match result on therotation.tv (college only; a miss means no result line)
 school-tags.mjs             resolves + live-confirms both schools' Instagram handles for a college album, from therotation.tv's own socials map (college only; unconfirmed goes to "add by hand")
@@ -523,8 +523,9 @@ separate, non-expiring gate: `collab-shape.mjs` blocks both publishers until it 
 
 **`scheduledAt` is a SEPARATE timestamp, not a copy of `holdUntil`** (fixed 2026-09-26 — it
 used to be the same value, so a hold clearing at 2am published at 2am, any hour). The Worker's
-`eligibleNow()` gates a scheduledAt item on that field alone, never on `ALLOWED_HOURS_UTC`, so
-`scheduledAt` is computed once at build time as the first `ALLOWED_HOURS_UTC` slot at or after
+`eligibleNow()` gates a scheduledAt item on that field alone, never on `ALLOWED_HOURS_CENTRAL`, so
+`scheduledAt` is computed once at build time as the first `ALLOWED_HOURS_CENTRAL` slot (noon or
+5pm America/Chicago, in daylight and standard time alike) at or after
 `holdUntil` (`nextAllowedSlot()` in notify.mjs) — a morning hold clears and posts at that day's
 noon-Central slot; a hold clearing after the last slot posts the next day's first one. This is
 also what the HELD phone alert's "Posts \<slot\>" title and `/review`'s "Next posting slot"
@@ -587,13 +588,13 @@ action/emotion heuristic) is kept, unmodified, as `selectGalleryPhotosByCaption`
 — pass `--strategy caption` to build-gallery-announce.mjs to use it instead.
 `--strategy vision` (the default) or a path to another module both still work.
 
-**Alt text** (alt-text.mjs) is derived from the album's existing AI caption, not
-written fresh, with jersey numbers and any quoted on-scene signage
-(`"CENTRAL CATHOLIC TIGERS"`-style banner transcriptions — measured live on
-Re7kho) stripped unconditionally. There is no public or persisted `visible_text`
-field to diff against (see that file's header), so a Title-Case backstop
-catches a likely name pair when nothing else is available — call it a defensive
-net, not a verified filter, in anything that cites it.
+**Alt text** (alt-text.mjs) is the photography site's own `alt_text` for the photo,
+which `/api/album-photos` returns and which is written with no jersey numbers or
+player names. A photo without a usable one gets the opening sentences of its search
+caption, taken whole and only while they name no number, name or quoted signage;
+if the first sentence fails that, it gets one fixed generic sentence. The builder
+never edits a sentence to make it fit: cutting numbers out is what queued "including
+and, huddle" for album vKoEKp on 2026-12-15.
 
 **Facebook crosspost of a carousel** has no native multi-photo post type on
 Facebook's side. The Worker uploads each image child as an UNPUBLISHED photo
@@ -684,7 +685,7 @@ publish.
 now: say the outcome first, put the one action behind a button, and never print a terminal
 command into a phone alert (the pre-2026-09-26 shape did all three wrong). Four events:
 - **HELD** — sent by `build-gallery-announce.mjs` right after it appends a new item
-  (non-dry-run only). Title: "Posts \<next ALLOWED_HOURS_UTC slot at/after holdUntil, in
+  (non-dry-run only). Title: "Posts \<next ALLOWED_HOURS_CENTRAL slot at/after holdUntil, in
   America/Chicago\>: \<short album name\> (N photos)". New gallery carousels say:
   "This post is waiting for your Collab choice. Choose in Review. It will not post until you
   decide." Two ntfy Action buttons (not a click on the body alone) — **Review** (opens `/review`)
@@ -1266,7 +1267,7 @@ that item via `post-reels.mjs --id`. Reads the token from 1Password itself if
 - **Facebook Reel collaborators:** matching owned collaborator handles become Page collaborator invitations; invitation errors are recorded without rewriting a successful Reel receipt. **Not extended to a carousel crosspost** — that publishes with no Facebook-side collaborator.
 - **User tags:** item `user_tags: ["flickday.media"]` → `user_tags=[{username}]` on the post.
 - **Collab:** item `collaborators: ["flickday.media"]` → co-author invite (reels/image/carousel; not Stories; public accounts only). `collaborators` is documented in Meta's IG User Media reference (rechecked 2026-10-02); on rejection the item is marked `error`, not silently retried without the invitation. Verified working on a five-image carousel 2026-09-21. An invite is not an accept: `GET /{ig-media-id}/collaborators` reports Pending/Accepted/Declined, and the invited account has to accept it itself — nothing here does that on flickday.media's behalf. **Supported is not approved:** an ad hoc Collab goes out through native Instagram unless Nino named the API for it — the route gate refuses it otherwise.
-- **Alt text (2026-09-25):** `alt_text` on an item/child → Instagram's `alt_text` on a single image or an image carousel child (never video/reels/stories, confirmed from Meta's current IG media reference). `facebook_alt_text` → Facebook's `alt_text_custom` on an IMAGE post or each CAROUSEL child photo. See alt-text.mjs for how gallery-announce derives it from the site's own caption.
+- **Alt text (2026-09-25):** `alt_text` on an item/child → Instagram's `alt_text` on a single image or an image carousel child (never video/reels/stories, confirmed from Meta's current IG media reference). `facebook_alt_text` → Facebook's `alt_text_custom` on an IMAGE post or each CAROUSEL child photo. See alt-text.mjs for how gallery-announce picks it.
 - **Media types:** `media_type` = `REELS` (default) | `IMAGE` (`image_url`) | `STORIES` (`image_url` or `video_url`, optional `user_tags` mentions) | `CAROUSEL` (`children: [{media_type,image_url|video_url,alt_text}]`).
 - **Stories:** published via the API since 2026-07-12 (Business accounts; `media_type=STORIES`). No caption, no collaborators, and no link/poll/location sticker — none of that is in the API (see STORIES-SPEC.md for the decorated-firehose design this doesn't cover). **Corrected 2026-09-26:** `user_tags` (mentions) IS supported on an image/video Story — Meta added it to the IG User /media endpoint 2025-07-09, x/y optional — see "Companion Story" above; this doc previously said Stories took bare media with no exception, which stopped being true then. Deletion is a separate authorized action: `DELETE /{ig-media-id}` is documented for posts, Reels and Stories with `instagram_manage_contents`. Story deletion was previously verified; Reel deletion was verified on the replaced 630 Reel on 2026-10-02. See [IG Media](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media).
 - **Hold + veto (2026-09-25):** item `status: "held"` + `holdUntil` → neither destination publishes before that timestamp, in either publisher, even with `--force` (hold-shape.mjs). `status: "vetoed"` is the same gate, permanently, and (2026-09-26) cascades to any item whose `linked_item_id` points at the vetoed one — see "Companion Story" above. See "Gallery announcements" above; veto-announce.mjs is the CLI for it.

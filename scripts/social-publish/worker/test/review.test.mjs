@@ -34,7 +34,7 @@ function heldItem(overrides = {}) {
     facebook_caption: 'JCA at ACC, Sept. 22.\n\n10 of 120 from the gallery. (Facebook)',
     collaborators: ['flickday.media'],
     // holdUntil = Sat 10:08 PM Central; scheduledAt is what build-gallery-announce.mjs
-    // ACTUALLY writes (2026-09-26 fix) — the first ALLOWED_HOURS_UTC (17,22) slot at/after
+    // ACTUALLY writes (2026-09-26 fix) — the first ALLOWED_HOURS_CENTRAL (12,17) slot at/after
     // holdUntil, NOT holdUntil itself. That slot is 2026-09-27T17:00:00Z = Sun 12:00 PM
     // Central. Keeping these deliberately different (rather than equal, the pre-fix shape)
     // is what makes the "next posting slot" render test meaningful.
@@ -61,7 +61,7 @@ function fakeKv(queue) {
 }
 
 function baseEnv(kv, overrides = {}) {
-  return { QUEUE: kv, REVIEW_KEY: KEY, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '17,22', ...overrides }
+  return { QUEUE: kv, REVIEW_KEY: KEY, TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '12,17', ...overrides }
 }
 
 async function get(kv, path, envOverrides = {}) {
@@ -99,7 +99,7 @@ test('REVIEW_KEY cannot reach /run — a separate secret from TRIGGER_KEY, by de
   const kv = fakeKv(queueWith(heldItem()))
   const res = await worker.fetch(
     new Request(`https://worker.example.test/run?key=${KEY}&force=1`),
-    { QUEUE: kv, IG_ACCESS_TOKEN: 'x', TRIGGER_KEY: 'trigger', REVIEW_KEY: KEY, ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0' },
+    { QUEUE: kv, IG_ACCESS_TOKEN: 'x', TRIGGER_KEY: 'trigger', REVIEW_KEY: KEY, ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0' },
   )
   assert.equal(res.status, 403)
 })
@@ -347,7 +347,7 @@ test('POST /review/cancel: a later tick does not publish a cancelled item, even 
   try {
     const res = await worker.fetch(
       new Request('https://worker.example.test/run?key=trigger&force=1'),
-      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0' },
+      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0' },
     )
     assert.equal(res.status, 200)
   } finally { globalThis.fetch = originalFetch }
@@ -377,7 +377,7 @@ test('control: an un-cancelled elapsed-hold item DOES publish on the next tick',
   }
   try {
     await worker.fetch(new Request('https://worker.example.test/run?key=trigger&force=1'),
-      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0' })
+      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0' })
   } finally { globalThis.fetch = originalFetch }
   const item = JSON.parse(await kv.get(EVENT)).items[0]
   assert.equal(item.status, 'posted')

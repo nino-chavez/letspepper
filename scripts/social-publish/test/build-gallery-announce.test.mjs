@@ -5,6 +5,8 @@ import { tmpdir } from 'node:os'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
 import { createAlbumSlug, slugify, accountForSeries, appendGalleryAnnounceItem, nextStepMessage, main } from '../build-gallery-announce.mjs'
+import { GENERIC_ALT_TEXT } from '../alt-text.mjs'
+import { chicagoLabel } from '../notify.mjs'
 import { galleryPhotoSource, r2PutPhoto } from '../gallery-photo-source.mjs'
 import { verifyPng } from '../../story-assets/preflight.mjs'
 
@@ -120,6 +122,39 @@ test('main(): refuses without --album-key', async () => {
   await assert.rejects(() => main(['--series', 'other']), /Required: --album-key/)
 })
 
+test('main(): in winter the post is scheduled for noon Central, not 11am', async (t) => {
+  t.mock.timers.enable({ apis: ['Date'], now: new Date('2026-12-15T13:00:00Z') }) // 7am Central
+  globalThis.fetch = stubFetch()
+  const dir = mkdtempSync(join(tmpdir(), 'gallery-announce-winter-test-'))
+  try {
+    const { item } = await main(['--album-key', 'Re7kho', '--series', 'other', '--dry-run', '--count', '2', '--out', join(dir, 'm.json'), '--strategy', 'caption'])
+    assert.equal(item.holdUntil, '2026-12-15T15:00:00.000Z')
+    assert.equal(item.scheduledAt, '2026-12-15T18:00:00.000Z')
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
+test('main(): every slide carries the site\'s alt_text, and a row without one gets no number from its caption', async () => {
+  const written = 'A player in a light uniform reaches for the ball.'
+  const photos = RE7KHO.map((p, i) => ({ ...p, caption: `${p.caption} Player 30 and numbers 2 and 18 watch.`, alt_text: i % 2 ? written : null }))
+  globalThis.fetch = stubFetch({ photos })
+  const dir = mkdtempSync(join(tmpdir(), 'gallery-announce-alt-test-'))
+  try {
+    const { item, manifest } = await main(['--album-key', 'Re7kho', '--series', 'other', '--dry-run', '--count', '10', '--out', join(dir, 'm.json'), '--strategy', 'caption'])
+    const byKey = new Map(photos.map((p) => [p.image_key, p]))
+    const sources = new Set()
+    for (const slide of manifest.selected) {
+      const photo = byKey.get(slide.image_key)
+      sources.add(photo.alt_text ? 'written' : 'fallback')
+      if (photo.alt_text) assert.equal(slide.alt_text, written)
+      else assert.ok(slide.alt_text === GENERIC_ALT_TEXT || photo.caption.startsWith(slide.alt_text), slide.alt_text)
+      assert.doesNotMatch(slide.alt_text, /\d/)
+    }
+    assert.deepEqual(item.children.map((c) => c.alt_text), manifest.selected.map((s) => s.alt_text))
+    assert.equal(sources.size, 2, 'the pick must cover both kinds of row for this test to mean anything')
+    assert.equal(item.facebook_alt_text, item.children[0].alt_text)
+  } finally { rmSync(dir, { recursive: true, force: true }) }
+})
+
 test('main(): --dry-run produces a manifest at --out and touches nothing else', async () => {
   globalThis.fetch = stubFetch()
   const dir = mkdtempSync(join(tmpdir(), 'gallery-announce-build-test-'))
@@ -139,11 +174,11 @@ test('main(): --dry-run produces a manifest at --out and touches nothing else', 
     assert.doesNotMatch(result.manifest.caption, /tag yourselves/i)
     assert.equal(result.manifest.gallery_url, 'https://ninochavez.co/photography/albums/hs-girls-vb-jca-at-acc-09-22-2026-Re7kho')
     // scheduledAt must NOT equal holdUntil (fixed 2026-09-26 — see nextAllowedSlot in
-    // notify.mjs): it's the first ALLOWED_HOURS_UTC slot at/after holdUntil, since that's
+    // notify.mjs): it's the first ALLOWED_HOURS_CENTRAL slot at/after holdUntil, since that's
     // the field the Worker's eligibleNow() actually gates a scheduled item's publish on.
     assert.notEqual(result.item.scheduledAt, result.item.holdUntil)
     assert.ok(new Date(result.item.scheduledAt).getTime() >= new Date(result.item.holdUntil).getTime())
-    assert.ok([17, 22].includes(new Date(result.item.scheduledAt).getUTCHours()), 'scheduledAt must land exactly on an ALLOWED_HOURS_UTC slot')
+    assert.match(chicagoLabel(result.item.scheduledAt), /^\w+ (12|5):00 PM Central$/, 'scheduledAt must land on noon or 5pm Central, whatever the season')
 
     // Companion Story: rendered next to the manifest, linked to the carousel, exact dimensions.
     assert.equal(result.story.item.linked_item_id, result.item.id)

@@ -3,78 +3,96 @@ import test from 'node:test'
 import { readFileSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
-import { altTextFromCaption, stripVisibleText, stripLikelyNames, stripQuotedSignage } from '../alt-text.mjs'
+import { altTextForPhoto, altTextFromCaption, GENERIC_ALT_TEXT, namesJerseyNumber } from '../alt-text.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const RE7KHO = JSON.parse(readFileSync(join(HERE, 'fixtures', 're7kho-photos.json'), 'utf8'))
 
-test('strips "number N" jersey mentions', () => {
-  const out = altTextFromCaption('Players in black and white jerseys stand on the court, with one player in a black jersey with number 3 looking down.')
-  assert.doesNotMatch(out, /number\s*3/i)
-  assert.doesNotMatch(out, /\b3\b/)
+// The phrasings that got through, or came out broken, on album vKoEKp (2026-12-15). Wording is
+// from that album's live captions; the numbers are changed.
+const VKOEKP_CAPTIONS = [
+  'Players in black and yellow jerseys, including number 41 and number 8, huddle with their arms around each other beside a player in white.',
+  'Players huddle together, with player 60 in black and yellow, player 41 in black and yellow, and player 8 in black and yellow visible.',
+  'A player in black hits over the block of white number 53 as black numbers 8 and 44 and white and yellow number 88 watch.',
+  'A player in a black jersey with yellow number 8 jumps to hit the ball, with players in black jerseys number 3 and 41 visible.',
+  'Two players in black jerseys, one with number 44, shake hands on the court. A player in a black jersey with yellow trim and number 44 is visible.',
+]
+
+test('altTextForPhoto: uses the site\'s own alt_text as written', () => {
+  const alt_text = 'Players in black and yellow uniforms huddle together with arms around each other.'
+  assert.equal(altTextForPhoto({ alt_text, caption: VKOEKP_CAPTIONS[0] }), alt_text)
+  // "yellow numbers" describes a uniform; it names no number.
+  const uniform = 'A player in a black uniform with yellow numbers stands with open hands. Another player in a black uniform faces away.'
+  assert.equal(altTextForPhoto({ alt_text: ` ${uniform} `, caption: 'x' }), uniform)
 })
 
-test('strips "#N" and "No. N" jersey mentions', () => {
-  assert.doesNotMatch(altTextFromCaption('A player wearing #12 digs the ball.'), /#12|\b12\b/)
-  assert.doesNotMatch(altTextFromCaption('A player wearing No. 7 sets the ball.'), /No\.?\s*7|\b7\b/)
-})
-
-test('never quotes visible_text when it is supplied', () => {
-  const out = altTextFromCaption('A player named Sikora spikes the ball near a Wildcats banner.', { visibleText: ['Sikora', 'Wildcats'] })
-  assert.doesNotMatch(out, /Sikora/)
-  assert.doesNotMatch(out, /Wildcats/)
-})
-
-test('the Title-Case backstop strips a likely name pair when visible_text is unavailable', () => {
-  const out = stripLikelyNames('A player, John Sikora, digs the ball near the net.')
-  assert.doesNotMatch(out, /John Sikora/)
-})
-
-test('the Title-Case backstop leaves an ordinary sentence-initial capital alone', () => {
-  const out = stripLikelyNames('Players in blue jerseys stand near the net.')
-  assert.match(out, /^Players in blue jerseys/)
-})
-
-test('stripVisibleText is whole-word and case-insensitive', () => {
-  assert.equal(stripVisibleText('LEWIS is on the left, lewis again', ['Lewis']), ' is on the left,  again')
-})
-
-test('strips a quoted banner/signage transcription — measured live on Re7kho: "A banner reads \\"CENTRAL CATHOLIC TIGERS.\\""', () => {
-  const caption = 'Players in blue and yellow uniforms celebrate on the court, with one player jumping in the air. A banner reads "CENTRAL CATHOLIC TIGERS."'
-  const out = altTextFromCaption(caption)
-  assert.doesNotMatch(out, /CENTRAL CATHOLIC TIGERS/)
-  assert.doesNotMatch(out, /"/)
-  assert.match(out, /celebrate on the court/)
-  assert.match(out, /\.$/, 'stripping the whole final sentence must not leave alt text without an ending period')
-})
-
-test('stripQuotedSignage removes any quoted span and its "X reads" lead-in clause', () => {
-  assert.doesNotMatch(stripQuotedSignage('A scoreboard reads "48-12" behind the net.'), /48-12/)
-  assert.doesNotMatch(stripQuotedSignage('A player in a jersey that reads "LEWIS" digs the ball.'), /LEWIS/)
-})
-
-test('returns null for empty or missing captions', () => {
-  assert.equal(altTextFromCaption(''), null)
-  assert.equal(altTextFromCaption(null), null)
-  assert.equal(altTextFromCaption(undefined), null)
-})
-
-test('truncates to the 1000-char Instagram alt_text limit', () => {
-  const long = 'A player spikes the ball. '.repeat(60)
-  const out = altTextFromCaption(long)
-  assert.ok(out.length <= 1000)
-})
-
-test('every caption in the real Re7kho fixture produces alt text with no digit-based jersey number surviving', () => {
-  let produced = 0
-  for (const p of RE7KHO) {
-    const out = altTextFromCaption(p.caption)
-    if (out) {
-      produced++
-      assert.doesNotMatch(out, /\bnumber\s+\d+\b/i, p.caption)
-      assert.doesNotMatch(out, /#\d+\b/, p.caption)
-      assert.doesNotMatch(out, /["“]/, p.caption)
-    }
+test('altTextForPhoto: an alt_text that names a number is refused, not trimmed', () => {
+  for (const alt_text of ['Player 8 in black sets the ball.', 'A player wearing number eight sets the ball.', 'Evolution 17-1 players huddle.']) {
+    assert.equal(altTextForPhoto({ alt_text, caption: 'A player in black sets the ball.' }), 'A player in black sets the ball.')
+    assert.equal(altTextForPhoto({ alt_text, caption: null }), GENERIC_ALT_TEXT)
   }
-  assert.ok(produced > 100, `expected most of the 120 captions to produce alt text, got ${produced}`)
+})
+
+test('altTextForPhoto: the vKoEKp captions without alt_text give the generic sentence, never a number or a fragment', () => {
+  for (const caption of VKOEKP_CAPTIONS) assert.equal(altTextForPhoto({ alt_text: null, caption }), GENERIC_ALT_TEXT, caption)
+})
+
+test('altTextForPhoto: always a sentence, even with nothing to work from', () => {
+  for (const photo of [{}, { alt_text: '', caption: '' }, { alt_text: '   ' }, { alt_text: 7, caption: 7 }, null, undefined]) {
+    assert.equal(altTextForPhoto(photo), GENERIC_ALT_TEXT)
+  }
+  assert.ok(!namesJerseyNumber(GENERIC_ALT_TEXT))
+})
+
+test('altTextFromCaption: keeps the clean opening sentences and stops at the first that is not', () => {
+  assert.equal(
+    altTextFromCaption('Players in black and yellow uniforms celebrate on the court. Player 44 in black and player 8 in black are visible.'),
+    'Players in black and yellow uniforms celebrate on the court.')
+  assert.equal(altTextFromCaption('A player in blue digs the ball. Two teammates watch.'), 'A player in blue digs the ball. Two teammates watch.')
+  assert.equal(altTextFromCaption('Player 8 digs the ball. Another player watches.'), null, '"Another player" means nothing once the sentence before it is gone')
+})
+
+test('altTextFromCaption: refuses every way a caption names a number', () => {
+  for (const s of [
+    'A player wearing #12 digs the ball.', 'A player wearing No. 7 sets the ball.', 'A player in jersey number 3 looks down.',
+    'Players 3 and 12 block at the net.', 'A player wearing number twelve serves.', 'A coach talks to player twenty-two.', 'A player in jersey ７ serves.',
+  ]) assert.equal(altTextFromCaption(s), null, s)
+  assert.equal(altTextFromCaption('Two players in white block at the net.'), 'Two players in white block at the net.', 'a count of people is not a jersey number')
+})
+
+test('altTextFromCaption: refuses names and signage, wherever they sit', () => {
+  for (const s of [
+    'A player named Sikora spikes the ball.', 'Sikora spikes the ball.', 'A player, John Sikora, digs the ball.', 'A player in an ACC jersey serves.',
+    'A player in a jersey that reads "LEWIS" digs the ball.', "A banner reads 'go tigers' above the net.", 'Players warm up vs. Lewis in the gym.', 'Players warm up vs. The Tigers.',
+    'A player from St. Charles serves.',
+  ]) assert.equal(altTextFromCaption(s), null, s)
+  // Measured live on Re7kho: the banner text is dropped with its whole sentence.
+  assert.equal(
+    altTextFromCaption('Players in blue and yellow uniforms celebrate on the court, with one player jumping in the air. A banner reads "CENTRAL CATHOLIC TIGERS."'),
+    'Players in blue and yellow uniforms celebrate on the court, with one player jumping in the air.')
+  // A quote that runs across a sentence break never leaks its middle.
+  assert.equal(altTextFromCaption('A banner reads "go tigers. A win is a win. The end" over the court.'), null)
+})
+
+test('altTextFromCaption: null for an empty, missing or cut-off caption', () => {
+  for (const c of ['', '  ', null, undefined, 'A player in black and', 'a player serves.']) assert.equal(altTextFromCaption(c), null)
+})
+
+test('altTextFromCaption: stays under the 1000-character Instagram limit on a sentence end', () => {
+  const out = altTextFromCaption('A player spikes the ball. '.repeat(60))
+  assert.ok(out.length <= 1000 && out.length > 900)
+  assert.match(out, /ball\.$/)
+})
+
+test('every real Re7kho caption gives either its own opening words or nothing, and never a digit', () => {
+  let used = 0
+  for (const { caption } of RE7KHO) {
+    const out = altTextFromCaption(caption)
+    if (out === null) continue
+    used++
+    assert.ok(caption.startsWith(out), `edited, so it can be a fragment: ${out}`)
+    assert.match(out, /[.!?]$/)
+    assert.doesNotMatch(out, /\d|["“”]/)
+  }
+  assert.ok(used > 5, `the fallback should still use a caption that needs no editing, used ${used}`)
 })

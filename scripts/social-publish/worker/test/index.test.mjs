@@ -142,7 +142,7 @@ async function runQueue(queue, fetchImpl, envOverrides = {}) {
         IG_ACCESS_TOKEN: 'system-token',
         TRIGGER_KEY: 'trigger',
         ACTIVE_EVENTS: EVENT,
-        ALLOWED_HOURS_UTC: '0',
+        ALLOWED_HOURS_CENTRAL: '0',
         ...envOverrides,
       },
     )
@@ -165,6 +165,28 @@ test('records Instagram and Facebook success independently', async () => {
   assert.equal(item.ig_media_id, 'ig-media')
   assert.equal(item.facebook_status, 'posted')
   assert.equal(item.facebook_post_id, 'fb-post')
+})
+
+test('an unscheduled item posts at noon and 5pm Central all year, and at no other hour', async (t) => {
+  const item = { ...queueWithItem().items[0], channels: ['instagram'] }
+  delete item.scheduledAt
+  delete item.facebook_status
+  const originalFetch = globalThis.fetch
+  globalThis.fetch = graphFetch()
+  t.after(() => { globalThis.fetch = originalFetch })
+  t.mock.timers.enable({ apis: ['Date'] })
+  for (const [now, posts] of [
+    ['2026-07-15T17:00:00Z', true], ['2026-07-15T22:00:00Z', true], ['2026-07-15T18:00:00Z', false], // daylight time
+    ['2026-12-15T18:00:00Z', true], ['2026-12-15T23:00:00Z', true], ['2026-12-15T17:00:00Z', false], ['2026-12-15T22:00:00Z', false], // standard time
+  ]) {
+    t.mock.timers.setTime(Date.parse(now))
+    const kv = fakeKv({ event: EVENT, meta: { route: { ...ROUTE } }, items: [{ ...item }] })
+    // No force, so the hour is the gate; the var is left unset, so the Worker uses the shared default.
+    const res = await worker.fetch(new Request('https://worker.example.test/run?key=trigger'),
+      { QUEUE: kv, IG_ACCESS_TOKEN: 'system-token', TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT })
+    assert.equal(res.status, 200)
+    assert.equal(JSON.parse(await kv.get(EVENT)).items[0].status, posts ? 'posted' : 'pending', now)
+  }
 })
 
 test('keeps legacy queue items Instagram-only', async () => {
@@ -324,7 +346,7 @@ test('/status reports each event route and how many items it refused', async () 
   globalThis.fetch = recording().fetchImpl
   try {
     const env = { QUEUE: fakeKv(withRoute(queueWithItem(), undefined)), IG_ACCESS_TOKEN: 'system-token',
-      TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_UTC: '0' }
+      TRIGGER_KEY: 'trigger', ACTIVE_EVENTS: EVENT, ALLOWED_HOURS_CENTRAL: '0' }
     const status = async () => (await worker.fetch(new Request('https://worker.example.test/status?key=trigger'), env)).json()
     assert.equal((await status()).events[EVENT].route, 'none')
     await worker.fetch(new Request('https://worker.example.test/run?key=trigger&force=1'), env)

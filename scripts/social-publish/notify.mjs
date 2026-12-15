@@ -80,8 +80,9 @@
 const NTFY_BASE = 'https://ntfy.sh'
 const DEFAULT_TIMEOUT_MS = 5000
 const WORKER_ORIGIN = 'https://letspepper-reels-worker.biq.workers.dev'
-const DEFAULT_ALLOWED_HOURS_UTC = [17, 22] // mirrors worker/wrangler.jsonc's ALLOWED_HOURS_UTC var — a
-// caller with the live env value (the Worker itself) should pass it instead of relying on this default.
+// Noon and 5pm, America/Chicago. The one default behind ALLOWED_HOURS_CENTRAL, for the builder and
+// the Worker alike; notify.test.mjs fails if worker/wrangler.jsonc sets anything else.
+export const DEFAULT_ALLOWED_HOURS_CENTRAL = [12, 17]
 
 /** Plain-ASCII transliteration for one header value. Pure, no network — accents are
  * dropped (NFKD decomposition + strip combining marks, so "ñ" -> "n"), en/em dashes and
@@ -200,21 +201,36 @@ export function chicagoLabel(iso) {
   return `${s.replace(',', '')} Central`
 }
 
+/** ALLOWED_HOURS_CENTRAL ("12,17") as hours of the Chicago day; the default when it names none. */
+export function parseAllowedHours(raw) {
+  const hours = String(raw ?? '').split(',').filter((h) => h.trim()).map(Number)
+    .filter((h) => Number.isInteger(h) && h >= 0 && h <= 23)
+  return hours.length ? hours : DEFAULT_ALLOWED_HOURS_CENTRAL
+}
+
+const CHICAGO_HOUR = new Intl.DateTimeFormat('en-US', { timeZone: 'America/Chicago', hour: 'numeric', hourCycle: 'h23' })
+
+/** Is this instant inside an allowed Chicago hour? Follows daylight saving: noon is 17:00 UTC in
+ * summer and 18:00 UTC in winter. Fixed UTC hours posted at 11am and 4pm from November to March. */
+export function inAllowedHour(date, hours = DEFAULT_ALLOWED_HOURS_CENTRAL) {
+  return hours.includes(Number(CHICAGO_HOUR.format(date)) % 24)
+}
+
+const HOUR_MS = 3600_000
+
 /**
- * The first ALLOWED_HOURS_UTC slot at or after `afterIso` — what the HELD alert's title
- * calls "Posts at" (Nino, 2026-09-26: "the post goes out at the first ALLOWED_HOURS_UTC
- * slot at or after holdUntil"). `hours` should be the caller's actual configured hours
- * (the Worker passes its own env var; a local caller that cannot read the live Worker
- * config falls back to DEFAULT_ALLOWED_HOURS_UTC, which mirrors wrangler.jsonc). Pure;
- * rolls to the next day's first slot when `afterIso` is past every slot for its own day.
+ * The first allowed slot at or after `afterIso` — what the HELD alert's title calls "Posts at"
+ * and what the builder writes to `scheduledAt` (Nino, 2026-09-26: the post goes out at the first
+ * allowed slot at or after holdUntil). Walks forward one hour at a time and asks inAllowedHour(),
+ * the same check the Worker gates on, so the two cannot disagree. Two days is enough to reach the
+ * next day's slot even when the clock change removes one.
  */
-export function nextAllowedSlot(afterIso, hours = DEFAULT_ALLOWED_HOURS_UTC) {
-  const sorted = [...hours].sort((a, b) => a - b)
-  const after = new Date(afterIso)
-  const dayStart = Date.UTC(after.getUTCFullYear(), after.getUTCMonth(), after.getUTCDate())
-  const sameDay = sorted.map((h) => dayStart + h * 3600_000).find((t) => t >= after.getTime())
-  const t = sameDay ?? (dayStart + 86_400_000 + sorted[0] * 3600_000)
-  return new Date(t).toISOString()
+export function nextAllowedSlot(afterIso, hours = DEFAULT_ALLOWED_HOURS_CENTRAL) {
+  const first = Math.ceil(new Date(afterIso).getTime() / HOUR_MS) * HOUR_MS
+  for (let t = first; t <= first + 48 * HOUR_MS; t += HOUR_MS) {
+    if (inAllowedHour(t, hours)) return new Date(t).toISOString()
+  }
+  throw new Error(`no posting slot within two days of ${afterIso} for Central hours ${JSON.stringify(hours)}`)
 }
 
 /** The /review page link for one item — carried as the HELD alert's tap-body Click target,
