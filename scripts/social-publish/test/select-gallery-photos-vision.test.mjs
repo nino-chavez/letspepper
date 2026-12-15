@@ -6,6 +6,7 @@ import {
   laplacianVariance, filterBySharpness, buildShortlist,
   validateModelOrder, buildFallbackOrder, costFromUsage,
   selectGalleryPhotosByVision, analyzePhoto, analyzeAlbum,
+  judgeWithVisionModel, VISION_MODEL, VISION_MODEL_PRICING,
 } from '../select-gallery-photos.mjs'
 
 // A real, tiny landscape JPEG — needed by the analyzePhoto/analyzeAlbum tests below,
@@ -289,10 +290,29 @@ test('costFromUsage: computes from tokens when usage.cost is absent', () => {
   assert.match(method, /computed/)
 })
 
+test('costFromUsage: with no price given, uses the default model\'s listed price', () => {
+  const { costUsd } = costFromUsage({ prompt_tokens: 1000, completion_tokens: 100 })
+  assert.ok(Math.abs(costUsd - (1000 * VISION_MODEL_PRICING.prompt + 100 * VISION_MODEL_PRICING.completion)) < 1e-12)
+})
+
 test('costFromUsage: null usage reports null cost, not zero', () => {
   const { costUsd, method } = costFromUsage(null)
   assert.equal(costUsd, null)
   assert.match(method, /no usage/)
+})
+
+// --- VISION_MODEL: one default, reaching the request and the manifest ----------------
+
+test('VISION_MODEL: the request asks for it unless --model names another', async () => {
+  const asked = []
+  const fetchImpl = async (_url, { body }) => {
+    asked.push(JSON.parse(body).model)
+    return new Response(JSON.stringify({ choices: [{ message: { content: '{"order":[{"tile":1,"reason":"r"}]}' } }], usage: { cost: 0.001 } }))
+  }
+  const call = { contactSheetBuffer: Buffer.from('sheet'), n: 1, apiKey: 'test-key', fetchImpl }
+  await judgeWithVisionModel(call)
+  await judgeWithVisionModel({ ...call, model: 'other/model' })
+  assert.deepEqual(asked, [VISION_MODEL, 'other/model'])
 })
 
 // --- selectGalleryPhotosByVision (full orchestration, no network/sharp) -----------
@@ -333,6 +353,7 @@ test('selectGalleryPhotosByVision: success path validates the judge response and
     },
   )
   assert.equal(result.strategy, 'vision')
+  assert.equal(result.model, VISION_MODEL)
   assert.equal(result.fallbackUsed, false)
   assert.equal(result.picks.length, 3)
   assert.equal(result.droppedByOrientation, 2) // the two portrait frames

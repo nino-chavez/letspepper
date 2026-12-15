@@ -42,7 +42,8 @@
  *   --strategy <name|path> "vision" (default) or "caption" — selects a named export of
  *                          select-gallery-photos.mjs — or a path to another module exporting
  *                          the same selectGalleryPhotos(photos, opts) shape.
- *   --model <id>            vision strategy only: OpenRouter model id. Default google/gemini-2.5-flash.
+ *   --model <id>            vision strategy only: OpenRouter model id. Default: VISION_MODEL in
+ *                          select-gallery-photos.mjs.
  *   --venue / --teams / --event-date   override the caption's parsed album-name facts.
  *   --refresh-caption      rebuild ONLY the caption of this album's item in the LIVE queue (KV),
  *                          keeping its photos, alt text and schedule. --series is taken from the

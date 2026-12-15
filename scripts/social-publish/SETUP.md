@@ -567,11 +567,12 @@ strategy no longer reads them at all:
    `created_at` for a photo without one; see the module header for the fixed API gap this
    replaces), with a few celebration slots reserved and burst near-duplicates collapsed.
 3. Sends a numbered contact sheet of the shortlist to a vision model
-   (OpenRouter, default `google/gemini-2.5-flash`) and asks for the final N in
-   posting order plus a one-line reason each. Falls back to shortlist order
-   (by sharpness) on any failure — bad JSON, an out-of-range index, a wrong
-   count — and says so in the manifest. Cost on Re7kho: **$0.0012** (well
-   under the $0.05/album target), from OpenRouter's own reported `usage.cost`.
+   (OpenRouter, default `VISION_MODEL` in `select-gallery-photos.mjs`) and asks for
+   the final N in posting order plus a one-line reason each. Falls back to shortlist
+   order (by sharpness) on any failure — a model OpenRouter has retired, bad JSON, an
+   out-of-range index, a wrong count — and says so in the manifest. Cost on Re7kho:
+   **$0.0007** on 2026-12-15 (well under the $0.05/album target), from OpenRouter's
+   own reported `usage.cost`.
 
 Re-run against the live Re7kho album 2026-09-26 (after the `aspect_ratio`/`photo_date`
 switch): still 10 of 120, majority orientation still portrait (90 vs. 91 before — one

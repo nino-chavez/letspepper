@@ -21,7 +21,7 @@
  *   2. A ~24-photo shortlist spread across play_type and across time in the
  *      match (see buildShortlist), with a few celebration slots reserved and
  *      near-duplicate burst frames collapsed.
- *   3. A vision model (OpenRouter, default google/gemini-2.5-flash) looks at
+ *   3. A vision model (OpenRouter, default VISION_MODEL below) looks at
  *      a numbered contact sheet of the shortlist and returns the final N in
  *      posting order with a one-line reason each. Falls back to shortlist
  *      order (by sharpness) on any failure, and says so in the result.
@@ -544,9 +544,21 @@ function buildJudgePrompt(n, hasCelebration) {
   ].join('\n')
 }
 
+/**
+ * The one place the default picker model is named. It needs image input and JSON output, and
+ * must accept `reasoning: { max_tokens: 0 }` below (google/gemini-3.8-flash answers 400 to it).
+ * OpenRouter retires models: the call then 404s and every album falls back to sharpness order,
+ * which shows only as "FELL BACK" in the builder's output and `fallback_used` in the manifest.
+ * Pick a replacement from https://openrouter.ai/api/v1/models and compare its picks on a real
+ * album with `build-gallery-announce.mjs --dry-run --model <id>` before changing this.
+ */
+export const VISION_MODEL = 'anthropic/claude-haiku-5.5'
+/** VISION_MODEL's listed price in $ per token (2026-12-15), used only when a response carries no cost. */
+export const VISION_MODEL_PRICING = { prompt: 0.0000001, completion: 0.0000005 }
+
 /** OpenRouter chat completion against the contact sheet. Throws on any HTTP/parse failure —
  * the caller (selectGalleryPhotosByVision) is the one that decides to fall back. */
-export async function judgeWithVisionModel({ contactSheetBuffer, n, apiKey, model = 'google/gemini-2.5-flash', fetchImpl = fetch, hasCelebration = false }) {
+export async function judgeWithVisionModel({ contactSheetBuffer, n, apiKey, model = VISION_MODEL, fetchImpl = fetch, hasCelebration = false }) {
   if (!apiKey) throw new Error('no OpenRouter API key provided')
   const dataUrl = `data:image/jpeg;base64,${contactSheetBuffer.toString('base64')}`
   const res = await fetchImpl('https://openrouter.ai/api/v1/chat/completions', {
@@ -554,9 +566,9 @@ export async function judgeWithVisionModel({ contactSheetBuffer, n, apiKey, mode
     headers: { 'content-type': 'application/json', authorization: `Bearer ${apiKey}` },
     body: JSON.stringify({
       model,
-      temperature: 0,
+      temperature: 0, // not a setting Claude Haiku 5.5 takes, so its picks can differ between runs
       response_format: { type: 'json_object' },
-      reasoning: { max_tokens: 0 }, // cost control: disable Gemini's extended-thinking budget
+      reasoning: { max_tokens: 0 }, // cost control: no extended thinking
       usage: { include: true }, // ask OpenRouter to report actual $ cost on usage.cost
       messages: [{
         role: 'user',
@@ -576,12 +588,12 @@ export async function judgeWithVisionModel({ contactSheetBuffer, n, apiKey, mode
 }
 
 /** OpenRouter's `usage.cost` (when `usage:{include:true}` is honored) is the real billed $
- * amount; otherwise compute from token counts × the /models pricing fetched for this model. */
-export function costFromUsage(usage, pricing = { prompt: 0.0000003, completion: 0.0000025 }) {
+ * amount; otherwise compute from token counts × `pricing` (the default model's listed price). */
+export function costFromUsage(usage, pricing = VISION_MODEL_PRICING) {
   if (!usage) return { costUsd: null, method: 'no usage reported' }
   if (typeof usage.cost === 'number') return { costUsd: usage.cost, method: 'usage.cost (OpenRouter-reported)' }
   const costUsd = (usage.prompt_tokens || 0) * pricing.prompt + (usage.completion_tokens || 0) * pricing.completion
-  return { costUsd, method: 'computed from token counts × /models pricing (usage.cost not reported)' }
+  return { costUsd, method: 'computed from token counts × listed pricing (usage.cost not reported)' }
 }
 
 /**
@@ -602,7 +614,7 @@ export async function selectGalleryPhotosByVision(photos, {
   minGapSeconds = 5,
   concurrency = 8,
   dropFraction = 1 / 3,
-  model = 'google/gemini-2.5-flash',
+  model = VISION_MODEL,
   apiKey = process.env.OPENROUTER_API_KEY,
   fetchImpl = fetch,
   analyzeAlbumFn = analyzeAlbum,
