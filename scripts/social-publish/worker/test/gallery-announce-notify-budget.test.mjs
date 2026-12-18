@@ -266,3 +266,12 @@ test('/status counts a carousel waiting for the Collab choice on its own, never 
   assert.equal(ev.pending, 1, 'only the decided carousel is runnable')
   assert.equal(ev.facebook.pending, 1)
 })
+
+test('the publisher sends twenty ordered children to a single carousel parent', async () => {
+  const calls = []
+  const queue = await runQueue(carouselQueue({ count: 20 }), budgetedCarouselFetch(calls), { SUBREQUEST_BUDGET: '40' })
+  assert.equal(queue.items[0].status, 'posted')
+  const parents = calls.filter(c => c.body?.media_type === 'CAROUSEL')
+  assert.equal(parents.length, 1)
+  assert.deepEqual(parents[0].body.children.split(','), Array.from({ length: 20 }, (_, i) => `ig-child-${i + 1}`))
+})

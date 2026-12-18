@@ -36,7 +36,7 @@
  *                          no R2 upload, no queue write, no wrangler call.
  *   --out <path>           dry-run only: write the manifest here instead of
  *                          .temp/gallery-announce-<key>.dry-run.json.
- *   --count <N>            max carousel slides. Default 10.
+ *   --count <N>            max carousel slides. Default 20.
  *   --hold-hours <N>       hold window before the item is publishable. Default 2
  *                          (Nino, 2026-09-26: "2 hours" — was 12 until then).
  *   --strategy <name|path> "vision" (default) or "caption" — selects a named export of
@@ -75,6 +75,7 @@
  * "STORIES" in a "media_types" array, which it does not yet — Nino has not approved Stories for
  * this campaign (see SETUP.md).
  */
+import { carouselCount, checkCarousel } from './carousel-selection.mjs'
 import { writeFileSync, mkdirSync, realpathSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath, pathToFileURL } from 'node:url'
@@ -95,7 +96,6 @@ import { updateQueueFile, writeQueueFile } from './queue-store.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
 const EVENT = 'gallery-announce'
-const IG_CAROUSEL_MAX = 10
 // Where a confirmed school tag lands on the carousel's first slide — near the bottom edge,
 // spread left/right so two tags never overlap and neither sits over the action in the frame
 // (which these galleries generally center). Meta's IG User /media reference requires x/y for
@@ -363,7 +363,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (!series) throw new Error('Required: --series <lpo|other> — there is no public read path to an album\'s gallery_scope, so this is not defaulted. It controls the factual caption and gallery destination.')
 
   const dryRun = !!args['dry-run']
-  const count = Math.min(IG_CAROUSEL_MAX, Number(args.count ?? 10))
+  const count = carouselCount(args.count)
   const holdHours = Number(args['hold-hours'] ?? DEFAULT_HOLD_HOURS)
   const site = (typeof args.site === 'string' ? args.site : 'https://ninochavez.co/photography').replace(/\/$/, '')
   const bucket = typeof args.bucket === 'string' ? args.bucket : 'flickday-social'
@@ -392,7 +392,7 @@ export async function main(argv = process.argv.slice(2)) {
     count,
     ...(usingVision ? { apiKey: resolveOpenRouterKey(), model: typeof args.model === 'string' ? args.model : undefined } : {}),
   })
-  if (!selection.picks.length) throw new Error('No images selected (all hard-blocked, or none had a cf_image_id).')
+  checkCarousel(selection.picks, count)
   // Portraits are fine as they are: the 2026-09-26 Millikin carousel went out with 2:3 slides
   // (1600x2399) and Instagram kept them 2:3 (1440x2159). Never crop here; it would strip HDR.
   const { picks, selectedOf } = selection
@@ -545,7 +545,7 @@ export async function main(argv = process.argv.slice(2)) {
   if (dryRun) {
     // --out lets a test (or an operator comparing two runs) point the manifest
     // somewhere other than the repo's real .temp/ — otherwise a test run's
-    // --count 3 silently overwrites a real --count 10 manifest sitting there,
+    // --count 3 silently overwrites a real --count 20 manifest sitting there,
     // because both write the exact same filename.
     const outDir = typeof args.out === 'string' ? dirname(args.out) : join(HERE, '..', '..', '.temp')
     mkdirSync(outDir, { recursive: true })

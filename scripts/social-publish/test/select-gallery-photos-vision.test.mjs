@@ -242,10 +242,10 @@ test('validateModelOrder: a well-formed response validates and returns 1-based t
   assert.deepEqual(v.reasons, ['a', 'b'])
 })
 
-test('validateModelOrder: rejects the wrong count', () => {
-  const v = validateModelOrder([{ tile: 1, reason: 'a' }], { shortlistLength: 5, n: 2 })
+test('validateModelOrder: rejects more slides than requested', () => {
+  const v = validateModelOrder([{ tile: 1, reason: 'a' }, { tile: 2, reason: 'b' }], { shortlistLength: 5, n: 1 })
   assert.equal(v.valid, false)
-  assert.match(v.error, /expected 2 entries, got 1/)
+  assert.match(v.error, /expected at most 1 entries, got 2/)
 })
 
 test('validateModelOrder: rejects an out-of-range tile (the off-by-one case included)', () => {
@@ -411,4 +411,19 @@ test('selectGalleryPhotosByVision: nothing survives the filters — reports 0 of
   assert.equal(result.selectedOf, '0 of 1')
   assert.equal(result.fallbackUsed, true)
   assert.match(result.fallbackReason, /no candidates/)
+})
+
+test('a shorter vision edit stays short with its reasons intact, never padded by fallback', async () => {
+  const analyzed = syntheticAnalyzed()
+  const result = await selectGalleryPhotosByVision(analyzed.map(r => r.photo), {
+    analyzeAlbumFn: fakeAnalyzeAlbumFn(analyzed),
+    buildContactSheetFn: async rows => ({ tileMap: new Map(rows.map((r, i) => [i + 1, r])) }),
+    judgeFn: async ({ n }) => {
+      assert.ok(n > 2)
+      return { order: [{ tile: 2, reason: 'peak' }, { tile: 1, reason: 'celebration' }] }
+    },
+  })
+  assert.equal(result.fallbackUsed, false)
+  assert.equal(result.picks.length, 2)
+  assert.deepEqual(result.perPhoto.map(p => p.reason), ['peak', 'celebration'])
 })
