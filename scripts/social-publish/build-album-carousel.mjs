@@ -5,7 +5,7 @@
  *
  *   node scripts/social-publish/build-album-carousel.mjs \
  *     --album saturday-triples-the-raiders-open-rdrsVB \
- *     --count 10 --collab nino.chavez.photo
+ *     --count 20 --collab nino.chavez.photo
  *   IG_ACCESS_TOKEN=$(op read "op://Developer Secrets/Meta Lets Pepper Instagram Publisher/credential") \
  *     node scripts/social-publish/post-reels.mjs --event <event> --account flickday --count 1
  *
@@ -21,7 +21,7 @@
  *   --album <slug|key>   required. Album slug or 5-8 char album key.
  *   --event <name>       queue/<name>.json + R2 prefix. Default: album key.
  *   --account <slug>     accounts.json slug. Default: flickday.
- *   --count <N>          auto-select top N (max 10). Default: 10.
+ *   --count <N>          auto-select top N (max 20). Default: 20.
  *   --keys a,b,c         explicit image_keys in order (overrides --count).
  *   --collab a,b         collaborator co-author invites. Default: nino.chavez.photo.
  *   --caption "..."      override the templated caption.
@@ -33,6 +33,8 @@
  *                        approved Graph route: --graph-route "<Nino's words>" or the
  *                        event listed in graph-routes.json — see route-gate.mjs).
  */
+import { carouselCount, checkCarousel } from './carousel-selection.mjs'
+import { selectGalleryPhotosByCaption } from './select-gallery-photos.mjs'
 import { mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -44,7 +46,6 @@ import { queueDir } from './queue-dir.mjs'
 import { writeQueueFile } from './queue-store.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const IG_CAROUSEL_MAX = 10
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((a, t, i, arr) => {
@@ -65,7 +66,7 @@ const publicBase = (typeof args['public-base'] === 'string' ? args['public-base'
 const collaborators = (typeof args.collab === 'string' ? args.collab : 'nino.chavez.photo')
   .split(',').map((s) => s.trim()).filter(Boolean)
 const explicitKeys = typeof args.keys === 'string' ? args.keys.split(',').map((s) => s.trim()).filter(Boolean) : null
-const count = Math.min(IG_CAROUSEL_MAX, Number(args.count ?? 10))
+const count = carouselCount(explicitKeys ? undefined : args.count)
 
 // Album key = trailing 5-8 alnum segment of the slug, else the whole arg.
 const last = albumArg.split('-').pop()
@@ -105,27 +106,7 @@ async function resolveAlbumName(slug) {
   return slug
 }
 
-// 3. Selection. Explicit --keys win; else rank by AI quality score, falling back
-//    to a caption action/emotion heuristic when scores are unprocessed (null).
-const ACTION = ['spik', 'jump', 'dive', 'serv', 'leap', 'mid-air', 'midair', 'reach', 'swing', 'block', 'bump', 'set ', 'diving', 'soar', 'airborne', 'hit', 'attack', 'lung', 'slid']
-const EMOTION = ['celebrat', 'cheer', 'fist', 'scream', 'yell', 'hug', 'high-five', 'point', 'excit', 'triumph', 'emotion', 'joy', 'intense', 'roar', 'clench']
-const AVOID = ['walk', 'stand', 'sitting', 'sits', 'tent', 'bench', 'water', 'phone', 'talk', 'blurred background', 'spectator', 'waiting', 'crowd']
-const BLOCK = ['beer', 'alcohol', 'wine', 'bottle', 'smoke', 'drink'] // brand-safety hard block
-
-function captionScore(cap = '') {
-  const c = cap.toLowerCase()
-  if (BLOCK.some((w) => c.includes(w))) return -Infinity
-  let s = 0
-  for (const w of ACTION) if (c.includes(w)) s += 3
-  for (const w of EMOTION) if (c.includes(w)) s += 3
-  for (const w of AVOID) if (c.includes(w)) s -= 2
-  return s
-}
-function qualityScore(p) {
-  const vals = [p.sharpness, p.composition_score, p.emotional_impact].map(Number).filter((n) => !Number.isNaN(n))
-  return vals.length ? vals.reduce((a, b) => a + b, 0) : null
-}
-
+// Manual selections keep their exact order. Automatic picks use the gallery filters.
 function select(photos) {
   const withCf = photos.filter((p) => p.cf_image_id)
   if (explicitKeys) {
@@ -135,15 +116,9 @@ function select(photos) {
       const missing = explicitKeys.filter((k) => !byKey.has(k))
       console.warn(`warning: ${missing.length} --keys not found in album: ${missing.join(', ')}`)
     }
-    return picked.slice(0, IG_CAROUSEL_MAX)
+    return picked.slice(0, count)
   }
-  const haveQuality = withCf.some((p) => qualityScore(p) != null)
-  const ranked = [...withCf]
-    .map((p) => ({ p, score: haveQuality ? (qualityScore(p) ?? -1) : captionScore(p.caption) }))
-    .filter((x) => x.score > -Infinity)
-    .sort((a, b) => b.score - a.score)
-    .map((x) => x.p)
-  return ranked.slice(0, count)
+  return selectGalleryPhotosByCaption(withCf, { count }).picks
 }
 
 // 4. Re-host one photo on R2 as jpeg; return the public URL.
@@ -169,9 +144,9 @@ const photos = await fetchAllPhotos()
 if (!photos.length) { console.error(`No photos for album "${albumKey}" at ${site}`); process.exit(1) }
 const total = photos.length
 const picks = select(photos)
-if (!picks.length) { console.error('No images selected (after filters). Try --keys or a higher --count.'); process.exit(1) }
+checkCarousel(picks, count)
 console.log(`Album ${albumKey}: ${total} photos → selecting ${picks.length}` +
-  (explicitKeys ? ' (explicit --keys)' : photos.some((p) => qualityScore(p) != null) ? ' (by quality score)' : ' (by caption heuristic — album unscored)'))
+  (explicitKeys ? ' (explicit --keys)' : ' (gallery selection)'))
 
 // Slug for the album page link/name resolution (prefer the original arg if it was a full slug).
 const slug = albumArg.includes('-') && albumArg !== albumKey ? albumArg : null
@@ -216,7 +191,7 @@ try {
   const out = join(HERE, '..', '..', '.temp')
   mkdirSync(out, { recursive: true })
   const sheet = join(out, `${event}-carousel.jpg`)
-  execFileSync('montage', [...tmpFiles, '-tile', '5x2', '-geometry', '360x270+5+5',
+  execFileSync('montage', [...tmpFiles, '-tile', `5x${Math.ceil(tmpFiles.length / 5)}`, '-geometry', '360x270+5+5',
     '-background', 'black', '-fill', 'yellow', '-label', '%f', sheet], { stdio: 'ignore' })
   console.log(`Contact sheet: ${sheet}`)
 } catch { /* montage optional */ }

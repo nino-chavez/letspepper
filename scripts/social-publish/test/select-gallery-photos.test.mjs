@@ -1,3 +1,5 @@
+import { selectTopShots } from '../select-gallery-photos.mjs'
+import { carouselCount, checkCarousel, jerseyCue } from '../carousel-selection.mjs'
 import assert from 'node:assert/strict'
 import test from 'node:test'
 import { readFileSync } from 'node:fs'
@@ -91,9 +93,39 @@ test('captionScore: action and emotion words score positive, avoid words score n
 })
 
 test('asking for more than the album has just returns the whole (clean) album, reported honestly', () => {
-  const photos = RE7KHO.slice(0, 3)
+  const photos = RE7KHO.filter(p => p.metadata.photo_category === "action" && p.metadata.sharpness >= 6).slice(0, 3)
   const { picks, total, selectedOf } = selectGalleryPhotos(photos, { count: 10 })
   assert.equal(total, 3)
   assert.equal(picks.length, 3)
   assert.equal(selectedOf, '3 of 3')
+})
+
+test('small albums do not get padded with idle lineup frames', () => {
+  assert.deepEqual(selectGalleryPhotos(RE7KHO.slice(0, 3)).picks, [])
+})
+
+test('automatic album and top-shot limits default to 20, allow smaller sets and cap larger requests', () => {
+  const photos = Array.from({ length: 25 }, (_, i) => ({
+    image_key: String(i), cf_image_id: String(i), caption: 'A player spikes the ball',
+  }))
+  for (const count of [undefined, 4, 21]) {
+    const expected = count === 4 ? 4 : 20
+    assert.equal(selectGalleryPhotos(photos, { count }).picks.length, expected)
+    assert.equal(selectTopShots(photos, count).length, expected)
+  }
+  for (const count of [0, 1, -1, 'NaN', 2.5]) assert.throws(() => carouselCount(count))
+  assert.throws(() => checkCarousel(photos, 20))
+  assert.throws(() => checkCarousel(photos.slice(0, 1), 20))
+})
+
+test('favor another uniform over repeats without sacrificing the lead, quality or engagement order', () => {
+  const frame = (id, color, sharpness = 8) => ({
+    image_key: id, cf_image_id: id, caption: `A player in ${color} jersey number 7 spikes`, metadata: { sharpness },
+  })
+  const photos = [frame('lead','red'), frame('repeat','red'), frame('soft','green',2), frame('other','blue')]
+  assert.deepEqual(selectTopShots(photos, 2).map(p => p.image_key), ['lead', 'other'])
+  assert.deepEqual(selectGalleryPhotos(photos, { count: 2 }).picks.map(p => p.image_key), ['lead', 'other'])
+  assert.deepEqual(selectTopShots(photos).map(p => p.image_key), ['lead', 'repeat', 'other'])
+  assert.equal(jerseyCue({ caption: 'Player 3 and player 5' }), null)
+  assert.equal(jerseyCue({ caption: 'A player spikes' }), null)
 })

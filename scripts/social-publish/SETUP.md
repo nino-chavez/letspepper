@@ -383,17 +383,17 @@ Campaigns are scheduled through the Worker (`worker/wrangler.jsonc` carries the 
 
 ## Per-album carousel (photography gallery)
 
-One command turns a gallery album into an R2-hosted 10-image CAROUSEL queue, then
+One command turns a gallery album into an R2-hosted CAROUSEL queue of up to 20 photos, then
 the same `post-reels.mjs` publishes it. Reads the album from the public gallery API
 (no DB creds). Defaults: account `flickday`, collab `nino.chavez.photo`, bucket
 `flickday-social`.
 
 ```bash
-# 1. build (selects 10 — by AI quality score if scored, else a caption action/
+# 1. build (selects up to 20 using quality, player variety and action/
 #    emotion heuristic; pass --keys DSC1,DSC2,... to curate). Writes a contact
 #    sheet to .temp/<event>-carousel.jpg to eyeball first.
 node scripts/social-publish/build-album-carousel.mjs \
-  --album saturday-triples-the-raiders-open-rdrsVB --count 10
+  --album saturday-triples-the-raiders-open-rdrsVB --count 20
 
 # 2. publish (or add --post to step 1 to chain it). An album carousel is a single
 #    post, so it needs a one-off route: pass what Nino said. Without it, this is
@@ -546,6 +546,14 @@ KV — `--append` never touches an item KV already has — the script prints the
 seeded, the phone alert's own Cancel button (or `/review` — see below) is the ordinary
 path; this CLI is for before that, or from a machine that has the repo but not a phone.
 
+Gallery announcements, automatic album carousels and top shots default to the
+[Instagram limit of 20](https://developers.facebook.com/documentation/instagram-platform/content-publishing).
+Use `--count` for a smaller ceiling. Fewer than two usable photos stops a build.
+The vision picker may leave slots empty. It favors distinct players in strong frames.
+Jersey numbers and uniform colors help spread nearby picks across players when available.
+These cues never generate names or tags. Top shots retain engagement order.
+Explicit album keys retain their requested order.
+
 **Photo selection** (select-gallery-photos.mjs, rewritten 2026-09-25, orientation/time
 source switched 2026-09-26). The model's own quality sub-scores are unusable — on
 Re7kho, composition_score has only 3 distinct values across 120 photos, and model
@@ -562,15 +570,15 @@ strategy no longer reads them at all:
    third. A minority-orientation photo is never fetched. The alcohol/smoking hard block
    is unchanged. A photo missing `aspect_ratio` (a legacy row predating the backfill)
    falls back to the old download + EXIF read, so nothing regresses for a gap album.
-2. Builds a ~24-photo shortlist spread across `play_type` and across time in the match
+2. Shortlists up to 42 photos spread across `play_type` and across time in the match
    (`photo_date`, now a real field returned alongside `aspect_ratio` — falls back to
    `created_at` for a photo without one; see the module header for the fixed API gap this
    replaces), with a few celebration slots reserved and burst near-duplicates collapsed.
 3. Sends a numbered contact sheet of the shortlist to a vision model
    (OpenRouter, default `VISION_MODEL` in `select-gallery-photos.mjs`) and asks for
-   the final N in posting order plus a one-line reason each. Falls back to shortlist
+   up to 20 strong, distinct frames in posting order plus a one-line reason each. Falls back to shortlist
    order (by sharpness) on any failure — a model OpenRouter has retired, bad JSON, an
-   out-of-range index, a wrong count — and says so in the manifest. Cost on Re7kho:
+   out-of-range index, too many picks — and says so in the manifest. Cost on Re7kho:
    **$0.0007** on 2026-12-15 (well under the $0.05/album target), from OpenRouter's
    own reported `usage.cost`.
 
@@ -631,9 +639,9 @@ the evidence above points to Paid) caps the external (Graph + ntfy) subrequests 
 invocation will spend; `makeBudget()` in src/index.js is the counter, created fresh per
 invocation (never module state — a reused isolate must not inherit an earlier run's spent
 budget). One gallery-announce tick's real worst case, external calls only:
-- 10 IG child containers + 1 parent + up to 15 status polls + up to 4 publish retries
-  (~30), plus 1-2 Page-token lookups + 10 unpublished Facebook photos + 1 feed post + up
-  to 2 ntfy.sh notifications (POSTED/FAILED per channel) ≈ 45.
+- 20 IG child containers + 1 parent + up to 15 status polls + up to 4 publish retries
+  (~40), plus 1-2 Page-token lookups + 20 unpublished Facebook photos + 1 feed post + up
+  to 2 ntfy.sh notifications (POSTED/FAILED per channel) ≈ 65.
 
 Hitting the budget mid-build throws a `Deferred` (caught wherever "still transcoding"
 already is — never a terminal error) and the NEXT tick resumes rather than re-creating

@@ -1,3 +1,4 @@
+import { carouselCount, spreadPlayers } from './carousel-selection.mjs'
 /**
  * Photo selection for a gallery-announce carousel — a separate, swappable
  * module from build-gallery-announce.mjs on purpose. The builder imports the
@@ -18,7 +19,7 @@
  *      of a 3×3 Laplacian on a downscaled grayscale — see laplacianVariance),
  *      bottom third dropped. Alcohol/smoking hard block kept from the old
  *      strategy.
- *   2. A ~24-photo shortlist spread across play_type and across time in the
+ *   2. A ~42-photo shortlist spread across play_type and across time in the
  *      match (see buildShortlist), with a few celebration slots reserved and
  *      near-duplicate burst frames collapsed.
  *   3. A vision model (OpenRouter, default VISION_MODEL below) looks at
@@ -53,7 +54,7 @@
  * Legacy strategy: `selectGalleryPhotosByCaption` (was the default export
  * under the name `selectGalleryPhotos` before the 2026-09-25 rewrite) — ranks by the
  * album's own AI quality score when it shows real spread, else a caption
- * action/emotion heuristic. Kept, unmodified in logic, importable by path or
+ * action/emotion heuristic. Kept importable by path or
  * via `--strategy caption`. It still reads `created_at` only — see its own module
  * position below; the photo_date preference above is specific to the default (vision)
  * strategy's time bucketing.
@@ -62,8 +63,8 @@
 // Same brand-safety hard block as build-album-carousel.mjs / build-fb-album.mjs.
 const BLOCK = ['beer', 'alcohol', 'wine', 'bottle', 'smoke', 'drink']
 
-// Caption action/emotion heuristic, used by the legacy strategy only — same
-// lists as build-album-carousel.mjs's captionScore, kept in sync by hand.
+// Caption action/emotion heuristic, used by the legacy strategy only — shared by
+// automatic album carousels and the caption strategy.
 const ACTION = ['spik', 'jump', 'dive', 'serv', 'leap', 'mid-air', 'midair', 'reach', 'swing', 'block', 'bump', 'set ', 'diving', 'soar', 'airborne', 'hit', 'attack', 'lung', 'slid']
 const EMOTION = ['celebrat', 'cheer', 'fist', 'scream', 'yell', 'hug', 'high-five', 'point', 'excit', 'triumph', 'emotion', 'joy', 'intense', 'roar', 'clench']
 const AVOID = ['walk', 'stand', 'sitting', 'sits', 'tent', 'bench', 'water', 'phone', 'talk', 'blurred background', 'spectator', 'waiting', 'crowd']
@@ -79,8 +80,11 @@ export function captionScore(caption = '') {
   const c = (caption || '').toLowerCase()
   if (isHardBlocked(c)) return -Infinity
   let s = 0
-  for (const w of ACTION) if (c.includes(w)) s += 3
-  for (const w of EMOTION) if (c.includes(w)) s += 3
+  // Avoid counting "white" as a hit or "yellow" as a yell.
+  const words = c.split(/\s+/)
+  for (const w of [...ACTION, ...EMOTION]) {
+    if (w === 'yell' ? /\byell(?:s|ed|ing)?\b/.test(c) : words.some(word => word.startsWith(w.trim()))) s += 3
+  }
   for (const w of AVOID) if (c.includes(w)) s -= 2
   return s
 }
@@ -90,7 +94,7 @@ function meta(p) { return p?.metadata || {} }
 
 function qualityScore(p) {
   const m = meta(p)
-  const vals = [m.sharpness, m.composition_score, m.emotional_impact].map(Number).filter((n) => !Number.isNaN(n))
+  const vals = [m.sharpness, m.composition_score, m.emotional_impact].filter(v => v != null && v !== '').map(Number).filter((n) => !Number.isNaN(n))
   return vals.length === 3 ? vals.reduce((a, b) => a + b, 0) : null
 }
 
@@ -118,17 +122,31 @@ export function withTimeBucket(photos) {
   return chrono.map((p, i) => ({ p, bucket: i < third ? 'early' : i < 2 * third ? 'mid' : 'late' }))
 }
 
+function eligiblePhotos(photos) {
+  return photos.filter(p => {
+    if (!p.cf_image_id || isHardBlocked(p.caption)) return false
+    // Only use coarse scores to screen obvious misses. Missing data is neutral.
+    const m = meta(p)
+    return ![m.composition_score, m.exposure_accuracy, m.sharpness].some(v => v != null && v !== '' && Number(v) < 5)
+      && (isAction(p) || isCelebration(p) || captionScore(p.caption) >= 0)
+  })
+}
+
+export function selectTopShots(photos, count) {
+  return spreadPlayers(eligiblePhotos(photos), carouselCount(count))
+}
+
 /**
  * LEGACY STRATEGY (was the default export as `selectGalleryPhotos` before
- * the 2026-09-25 vision rewrite). Unchanged logic. Select up to `count`
+ * the 2026-09-25 vision rewrite). Select up to `count`
  * photos, reporting `{ picks, total, selectedOf, usedQuality }`. `total` is
  * every photo in the album (pre-filter); `selectedOf` is the "<n> of <total>"
  * string the builder logs and puts in the manifest/caption.
  */
-export function selectGalleryPhotosByCaption(photos, { count = 10, minDistinct = 4 } = {}) {
+export function selectGalleryPhotosByCaption(photos, { count, minDistinct = 4 } = {}) {
+  count = carouselCount(count)
   const total = photos.length
-  const withImage = (photos || []).filter((p) => p.cf_image_id)
-  const clean = withImage.filter((p) => !isHardBlocked(p.caption))
+  const clean = eligiblePhotos(photos)
   const spread = qualitySpread(clean, { minDistinct })
   const scoreOf = spread.useable ? qualityScore : (p) => captionScore(p.caption)
 
@@ -171,7 +189,7 @@ export function selectGalleryPhotosByCaption(photos, { count = 10, minDistinct =
 
   let bi = 0
   let stalls = 0
-  while (picks.length < count && stalls < buckets.length) {
+  while (picks.length < count + 4 && stalls < buckets.length) {
     const bucket = buckets[bi % buckets.length]; bi++
     const pool = pools[bucket]
     let took = false
@@ -185,7 +203,7 @@ export function selectGalleryPhotosByCaption(photos, { count = 10, minDistinct =
     stalls = took ? 0 : stalls + 1
   }
 
-  const final = picks.slice(0, count)
+  const final = spreadPlayers(picks, count)
   return {
     picks: final,
     total,
@@ -459,7 +477,7 @@ function roundRobinFill(records, count) {
  * burst near-duplicates collapsed, the rest spread across play_type and time
  * by sharpness via round-robin.
  */
-export function buildShortlist(records, { size = 24, celebrationSlots = 3, minGapSeconds = 5 } = {}) {
+export function buildShortlist(records, { size = 42, celebrationSlots = 3, minGapSeconds = 5 } = {}) {
   const deduped = dedupeBursts(records, minGapSeconds)
   const celebrations = deduped
     .filter((r) => r.photo.metadata?.photo_category === 'celebration')
@@ -467,7 +485,8 @@ export function buildShortlist(records, { size = 24, celebrationSlots = 3, minGa
   const reserved = celebrations.slice(0, Math.max(0, Math.min(celebrationSlots, size)))
   const reservedKeys = new Set(reserved.map((r) => r.photo.image_key))
   const remaining = deduped.filter((r) => !reservedKeys.has(r.photo.image_key))
-  const fill = roundRobinFill(remaining, Math.max(0, size - reserved.length))
+  const slots = Math.max(0, size - reserved.length)
+  const fill = spreadPlayers(roundRobinFill(remaining, slots + 4), slots, r => r.photo)
   return { shortlist: [...reserved, ...fill].slice(0, size), dedupedTotal: deduped.length, reservedCelebrations: reserved.length }
 }
 
@@ -505,11 +524,11 @@ export async function buildContactSheet(records, { cols = 6, tileWidth = 220, ti
   return { buffer, tileMap }
 }
 
-/** Validates the model's `{order:[{tile,reason},...]}` response: exactly `n` entries,
+/** Validates the model's `{order:[{tile,reason},...]}` response: up to `n` entries,
  * each a 1-based tile number in range, no duplicates. Pure — no network. */
 export function validateModelOrder(order, { shortlistLength, n }) {
   if (!Array.isArray(order)) return { valid: false, error: 'response "order" is not an array' }
-  if (order.length !== n) return { valid: false, error: `expected ${n} entries, got ${order.length}` }
+  if (order.length > n) return { valid: false, error: `expected at most ${n} entries, got ${order.length}` }
   const tiles = []
   for (const entry of order) {
     const tile = Number(entry?.tile)
@@ -525,7 +544,7 @@ export function validateModelOrder(order, { shortlistLength, n }) {
 /** Fallback when the vision model call fails or returns something unusable:
  * the top `n` shortlist entries by sharpness, in that order. */
 export function buildFallbackOrder(shortlist, n) {
-  const picks = [...shortlist].sort((a, b) => b.sharpness - a.sharpness).slice(0, n)
+  const picks = spreadPlayers([...shortlist].sort((a, b) => b.sharpness - a.sharpness), n, r => r.photo)
   return { picks, reasons: picks.map(() => 'fallback: shortlist order by sharpness (vision model unavailable or invalid response)') }
 }
 
@@ -533,14 +552,16 @@ function buildJudgePrompt(n, hasCelebration) {
   return [
     'You are choosing photos for an Instagram carousel from a volleyball photo gallery.',
     'The attached image is a contact sheet of numbered candidate tiles.',
-    `Choose exactly ${n} tiles and put them in posting order (slide 1 first).`,
+    `Choose up to ${n} tiles and put them in posting order (slide 1 first).`,
     'Rules:',
     '- Slide 1 must be the single strongest frame: clear peak action or emotion, subject large in the frame, face or ball visible.',
+    '- Quality comes first. Skip weak, soft, poorly exposed, obstructed or repetitive shots. Return fewer slides instead of filling space. Return an empty order if fewer than two are strong.',
+    '- Among similarly strong shots, feature as many different players as possible before repeating one. Compare uniform colors and jersey numbers, including both teams. Never guess names. Repeat only for a distinct standout moment.',
     '- Avoid near-duplicate frames (same moment or angle as another tile you already picked).',
     "- Avoid frames where a pole, net post, or a person's head/body blocks a large part of the subject.",
     '- Represent both teams if both are visible across the tiles.',
-    hasCelebration ? '- End on a celebration or other strong emotional moment.' : '- End on the strongest remaining moment.',
-    `Respond with ONLY minified JSON, no prose: {"order":[{"tile":<number>,"reason":"<one short sentence>"}]} with exactly ${n} entries. "tile" must be one of the numbers printed on the tiles. No duplicates.`,
+    hasCelebration ? '- End on a celebration if strong enough, otherwise a different standout moment.' : '- End on the strongest remaining moment.',
+    `Respond with ONLY minified JSON, no prose: {"order":[{"tile":<number>,"reason":"<one short sentence>"}]} with at most ${n} entries. "tile" must be one of the numbers printed on the tiles. No duplicates.`,
   ].join('\n')
 }
 
@@ -597,7 +618,7 @@ export function costFromUsage(usage, pricing = VISION_MODEL_PRICING) {
 }
 
 /**
- * Default strategy. Select up to `count` (max 10 — Instagram's carousel
+ * Default strategy. Select up to `count` (max 20 — Instagram's carousel
  * limit) photos, reporting the same `{ picks, total, selectedOf, usedQuality }`
  * shape the builder expects, plus the richer per-photo/manifest fields this
  * strategy adds (see the module header). `usedQuality` is always `false` here
@@ -608,8 +629,8 @@ export function costFromUsage(usage, pricing = VISION_MODEL_PRICING) {
  * fallback) be exercised with zero network calls and no native `sharp` calls.
  */
 export async function selectGalleryPhotosByVision(photos, {
-  count = 10,
-  shortlistSize = 24,
+  count,
+  shortlistSize = 42,
   celebrationSlots = 3,
   minGapSeconds = 5,
   concurrency = 8,
@@ -635,7 +656,7 @@ export async function selectGalleryPhotosByVision(photos, {
 
   const { shortlist, reservedCelebrations } = buildShortlist(sharpKept, { size: shortlistSize, celebrationSlots, minGapSeconds })
   const hasCelebration = reservedCelebrations > 0
-  const n = Math.min(count, shortlist.length)
+  const n = Math.min(carouselCount(count), shortlist.length)
 
   let finalRecords = []
   let reasons = []

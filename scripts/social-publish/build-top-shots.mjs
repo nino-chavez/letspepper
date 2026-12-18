@@ -2,7 +2,7 @@
  * Build an Instagram CAROUSEL of the gallery's most-engaged photos ("top shots
  * to post") and write queue/<event>.json so the existing pipeline publishes it.
  *
- *   node scripts/social-publish/build-top-shots.mjs --metric trending --count 10
+ *   node scripts/social-publish/build-top-shots.mjs --metric trending --count 20
  *   IG_ACCESS_TOKEN=$(op read "op://Developer Secrets/Meta Lets Pepper Instagram Publisher/credential") \
  *     node scripts/social-publish/post-reels.mjs --event top-shots --account ninophoto --count 1
  *
@@ -15,7 +15,7 @@
  *
  * Flags:
  *   --metric <trending|all_time>  ranking. Default: trending.
- *   --count <N>                   slides (max 10). Default: 10.
+ *   --count <N>                   slides (max 20). Default: 20.
  *   --account <slug>              accounts.json slug. Default: ninophoto.
  *   --event <name>                queue/<name>.json + R2 prefix. Default: top-shots.
  *   --collab a,b                  collaborator invites. Default: none.
@@ -27,6 +27,8 @@
  *                                 Graph route: --graph-route "<Nino's words>" or the
  *                                 event listed in graph-routes.json — see route-gate.mjs).
  */
+import { carouselCount, checkCarousel } from './carousel-selection.mjs'
+import { selectTopShots } from './select-gallery-photos.mjs'
 import { mkdirSync } from 'node:fs'
 import { join, dirname } from 'node:path'
 import { fileURLToPath } from 'node:url'
@@ -38,7 +40,6 @@ import { queueDir } from './queue-dir.mjs'
 import { writeQueueFile } from './queue-store.mjs'
 
 const HERE = dirname(fileURLToPath(import.meta.url))
-const IG_CAROUSEL_MAX = 10
 
 const args = Object.fromEntries(
   process.argv.slice(2).reduce((a, t, i, arr) => {
@@ -51,7 +52,7 @@ const args = Object.fromEntries(
 )
 
 const metric = args.metric === 'all_time' ? 'all_time' : 'trending'
-const count = Math.min(IG_CAROUSEL_MAX, Number(args.count ?? 10))
+const count = carouselCount(args.count)
 const account = typeof args.account === 'string' ? args.account : 'ninophoto'
 const event = typeof args.event === 'string' ? args.event : 'top-shots'
 // --post publishes through the Graph API, so it needs an approved route — checked
@@ -80,18 +81,19 @@ async function fetchAlbumPhotos(albumKey) {
 }
 
 async function fetchTopPhotos() {
-  const url = `${site}/api/top-photos?metric=${metric}&limit=${count}`
+  const url = `${site}/api/top-photos?metric=${metric}&limit=${count * 2}`
   const res = await fetch(url)
   if (!res.ok) throw new Error(`${res.status} ${url}`)
   const { photos } = await res.json()
-  const top = (photos ?? []).filter((p) => p.cf_image_id).slice(0, count)
+  const top = (photos ?? []).filter((p) => p.cf_image_id).slice(0, count * 2)
   const albums = new Map()
   await Promise.all([...new Set(top.map((p) => p.album_key).filter(Boolean))].map(async (albumKey) => {
     const rows = await fetchAlbumPhotos(albumKey)
     albums.set(albumKey, new Map(rows.map((row) => [row.image_key, row])))
   }))
-  return top
+  const hydrated = top
     .map((photo) => ({ ...photo, ...(albums.get(photo.album_key)?.get(photo.image_key) || {}) }))
+  return selectTopShots(hydrated, count)
 }
 
 // 2. Re-host one photo on R2 as jpeg; return the public URL + temp path.
@@ -119,6 +121,7 @@ if (!picks.length) {
   console.error(`No top photos from ${site}/api/top-photos?metric=${metric} (engine still warming up?).`)
   process.exit(1)
 }
+checkCarousel(picks, count)
 console.log(`Top shots (${metric}): selected ${picks.length} of up to ${count}`)
 
 const children = []
@@ -158,7 +161,7 @@ try {
   const out = join(HERE, '..', '..', '.temp')
   mkdirSync(out, { recursive: true })
   const sheet = join(out, `${event}-carousel.jpg`)
-  execFileSync('montage', [...tmpFiles, '-tile', '5x2', '-geometry', '360x270+5+5',
+  execFileSync('montage', [...tmpFiles, '-tile', `5x${Math.ceil(tmpFiles.length / 5)}`, '-geometry', '360x270+5+5',
     '-background', 'black', '-fill', 'yellow', '-label', '%f', sheet], { stdio: 'ignore' })
   console.log(`Contact sheet: ${sheet}`)
 } catch { /* montage optional */ }
