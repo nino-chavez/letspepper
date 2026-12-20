@@ -30,7 +30,7 @@
  *   --bucket <name>      R2 bucket. Default: flickday-social.
  *   --public-base <url>  R2 public base. Default: the flickday-social r2.dev URL.
  *   --post               publish immediately via post-reels.mjs (needs IG token, and an
- *                        approved Graph route: --graph-route "<Nino's words>" or the
+ *                        approved Graph route: --graph-route instagram-default or the
  *                        event listed in graph-routes.json — see route-gate.mjs).
  */
 import { carouselCount, checkCarousel } from './carousel-selection.mjs'
@@ -197,10 +197,9 @@ try {
 } catch { /* montage optional */ }
 
 console.log(`\nCollab: ${collaborators.join(', ') || '(none)'}`)
-console.log('\nStaged, not published. One carousel is an ad hoc post: it goes out by hand (native Instagram for a Collab)')
-console.log('unless Nino named the Graph API for it. The `meta-publish` skill owns that choice. If he did:')
+console.log('\nStaged only. After approval use the Instagram Graph default, including for Collabs:')
 console.log(`  IG_ACCESS_TOKEN=$(op read "op://Developer Secrets/Meta Lets Pepper Instagram Publisher/credential") \\`)
-console.log(`    node ${join(HERE, 'post-reels.mjs')} --event ${event} --account ${account} --count 1 --graph-route "<his words>"`)
+console.log(`    node ${join(HERE, 'post-reels.mjs')} --event ${event} --account ${account} --count 1 --graph-route instagram-default`)
 
 // 7. Optional one-shot publish.
 if (args.post) {

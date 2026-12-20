@@ -143,7 +143,7 @@ test('incident replay: the dry run is refused too, so it cannot pass where the l
   } finally { await graph.close(); sb.cleanup() }
 })
 
-test('incident replay: the refusal comes before the token check, so nobody fetches a credential for a post that should go out by hand', async () => {
+test('incident replay: the refusal comes before the token check, so nobody fetches a credential for a post without a recorded route', async () => {
   const sb = sandbox(); const graph = await graphStub()
   try {
     const r = await run(join(sb.social, 'post-reels.mjs'), ['--event', EVENT, '--count', '1'], { cwd: sb.root, base: graph.base, token: null })
@@ -413,7 +413,7 @@ test('a bare or throwaway --graph-route is not a reason', async () => {
       const r = await run(join(sb.social, 'post-reels.mjs'), ['--event', EVENT, '--count', '1', ...flag], { cwd: sb.root, base: graph.base })
       assert.equal(r.code, REFUSED, flag.join(' '))
       assert.deepEqual(graph.seen, [])
-      assert.match(r.err, /needs Nino's own words/)
+      assert.match(r.err, /Use instagram-default/)
     } finally { await graph.close(); sb.cleanup() }
   }
 })
@@ -832,4 +832,31 @@ test('an account override cannot redirect a reviewed post, even before media ver
     const result=await run(join(sb.social,'post-reels.mjs'),['--event',EVENT,'--count','1','--id',ITEM_ID,'--account','letspepper','--force'],{cwd:sb.root,base:graph.base})
     assert.notEqual(result.code,0);assert.match(result.err,/queue account or media type differs/);assert.deepEqual(graph.seen,[])
   } finally {await graph.close();sb.cleanup()}
+})
+
+test('Instagram default publishes a one-off Collab through the stub with a bound receipt', async () => {
+  const sb = sandbox(); const graph = await graphStub()
+  try {
+    const r = await run(join(sb.social, 'post-reels.mjs'), ['--event', EVENT, '--id', ITEM_ID, '--graph-route', 'instagram-default'], { cwd: sb.root, base: graph.base })
+    assert.equal(r.code, 0, r.err)
+    assert.equal(graph.seen.filter(path => path.endsWith('/media_publish')).length, 1)
+    const [item] = JSON.parse(readFileSync(sb.queuePath(), 'utf8')).items
+    assert.equal(item.status, 'posted')
+    assert.match(item.route.reason, /default for Instagram/)
+    assert.ok(hasReceipt(item, new Date(), undefined, EVENT))
+  } finally { await graph.close(); sb.cleanup() }
+})
+
+test('Instagram default stays on one original Instagram item and cannot renew a changed or stale receipt', () => {
+  const [item] = incidentQueue().items
+  const check = (patch, opts = {}) => checkRoute({ event: EVENT, routes: { events: {} }, items: [{ ...item, ...patch }], reasonFlag: 'instagram-default', ...opts })
+  for (const media_type of ['CAROUSEL', 'IMAGE', 'REELS', 'STORIES']) {
+    assert.equal(check({ media_type, channels: ['instagram'] }).ok, true)
+  }
+  for (const channels of [['facebook'], ['instagram', 'facebook'], [], 'instagram']) assert.equal(check({ channels }).ok, false)
+  assert.equal(check({}, { account: 'ninophoto' }).ok, false)
+  assert.equal(check({}, { named: false, candidates: 2 }).ok, false)
+  assert.equal(check({}, { items: [item, item] }).ok, false)
+  assert.equal(check({ route: receiptFor(item), caption: 'changed' }).ok, false)
+  assert.equal(check({ route: receiptFor(item, new Date(0)) }).ok, false)
 })

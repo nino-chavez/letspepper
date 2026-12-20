@@ -3,10 +3,10 @@
  *
  *   node scripts/social-publish/post-now.mjs \
  *     --account letspepper --file /path/to/media.jpg \
- *     --caption "..." --graph-route "<Nino's words>" \
+ *     --caption "..." --graph-route instagram-default \
  *     [--alt-text "..."] [--cover /path/to/cover.jpg] [--story] [--collab user,user] [--tag user,user] [--prepare-only] [--dry-run]
  *
- *   node scripts/social-publish/post-now.mjs --release /path/to/release.json --graph-route "<Nino's words>" [--prepare-only] [--dry-run]
+ *   node scripts/social-publish/post-now.mjs --release /path/to/release.json --graph-route instagram-default [--prepare-only] [--dry-run]
  *
  * --release <path> publishes from a reviewed release package (release-contract.mjs) and nothing
  * else: account, media, caption, mentions, tags, collaborators, audio, cover and delivery all come
@@ -25,10 +25,8 @@
  * the other was never going to. --facebook-draft saves a Facebook-only Reel as a Page DRAFT
  * instead of publishing it — the proof run. An unknown flag is refused rather than ignored.
  *
- * --graph-route is REQUIRED. An ad hoc post to one of Nino's accounts goes out
- * by hand (native Instagram or Meta Business Suite — the `meta-publish` skill
- * owns the choice) unless he named the Graph API for it. Pass what he said; it
- * is recorded on the ledger item. Without it this script refuses before it
+ * For one approved Instagram post pass --graph-route instagram-default.
+ * Facebook requires separate authority. Without a route the script refuses before it
  * writes the queue, uploads to R2, or calls Meta (route-gate.mjs, exit code 3).
  *
  * --alt-text sets the screen-reader text on a feed IMAGE (post-reels.mjs sends it as
@@ -120,7 +118,7 @@ const userTags = fromRelease ? fromRelease.release.user_tags : list(args.tag)
 const collaborators = fromRelease ? fromRelease.release.collaborators : list(args.collab)
 
 if (!account || !file) {
-  console.error('Required: --account <slug> --file <path> --graph-route "<Nino\'s words>" [--caption "..."] [--alt-text "..."] [--story] [--collab u,u] [--tag u,u] [--cover cover.jpg] [--prepare-only] [--dry-run]\n    or: --release <release.json> --graph-route "<Nino\'s words>" [--prepare-only] [--dry-run]')
+  console.error('Required: --account <slug> --file <path> --graph-route instagram-default [--caption "..."] [--alt-text "..."] [--story] [--collab u,u] [--tag u,u] [--cover cover.jpg] [--prepare-only] [--dry-run]\n    or: --release <release.json> --graph-route instagram-default [--prepare-only] [--dry-run]')
   process.exit(1)
 }
 const registry = JSON.parse(readFileSync(join(HERE, 'accounts.json'), 'utf8')).accounts
@@ -210,7 +208,7 @@ if (reviewPackage) {
 // the queue write and the R2 upload — the first two side effects — and on
 // --dry-run as well. The receipt itself is written by post-reels.mjs, which gets
 // the reason passed through and records it only once it is about to publish.
-assertRouteBeforeBuild({ event: EVENT, account, reasonFlag: args['graph-route'], script: 'post-now.mjs' })
+assertRouteBeforeBuild({ event: EVENT, account, channels: dests, reasonFlag: args['graph-route'], script: 'post-now.mjs' })
 
 // Release contract, after the route and before the first side effect, on --dry-run too: the media
 // as it is on disk and the item as it will be queued, against the package's review record. Exit
@@ -288,7 +286,7 @@ if (scheduledAhead) {
   console.log('When due, publish it with:')
   if (toInstagram) console.log(`  IG_ACCESS_TOKEN=$(op read "${IG_REF}") \\`)
   if (toFacebook) console.log(`  FB_ACCESS_TOKEN=$(op read "${FB_REF}") \\`)
-  console.log(`    node scripts/social-publish/post-reels.mjs --event adhoc --id ${id} --count 1 --graph-route "<Nino's words>"`)
+  console.log(`    node scripts/social-publish/post-reels.mjs --event adhoc --id ${id} --count 1 --graph-route ${toFacebook ? '"<approved Graph instruction>"' : "instagram-default"}`)
   console.log('--force does not pull it forward: the delivery time is part of what was reviewed.')
   process.exit(0)
 }

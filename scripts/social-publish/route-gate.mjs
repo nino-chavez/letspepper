@@ -5,9 +5,9 @@
  * carousel found this publisher, confirmed it could do the job, and published.
  * Nino's correction — the post should have gone out by hand — arrived 26 seconds
  * after it went live (17:12:39Z publish, 17:13:05Z correction, Codex 01a0c4e7). The
- * publisher being ABLE to do a job is not approval to use it. Posts to Nino's
- * accounts go out by hand (native Instagram, or Meta Business Suite) unless he
- * has approved the Graph API for that post or campaign. The routing table is
+ * publisher being ABLE to do a job is not approval to use it. Since 2026-12-20 approved Instagram posts
+ * default to Graph, including Collabs. Record that choice for one item.
+ * The routing table is
  * owned by the `meta-publish` skill; this file only enforces it. The three
  * route lines in refusal() are the one deliberate copy of that table — a
  * refusal has to be readable by an agent that will not follow a pointer — so an
@@ -18,7 +18,7 @@
  *                   approval is a reviewable diff). For scheduled, batch and
  *                   drip campaigns.
  *   one-off route   the item carries a `route` receipt, written by passing
- *                   --graph-route "<Nino's words>" to the publishing command.
+ *                   --graph-route instagram-default to the publishing command.
  *                   The receipt stays on the item in the queue ledger.
  *
  * A standing route is also narrowed by MEDIA TYPE (2026-09-26, added for the gallery-announce
@@ -210,14 +210,29 @@ export function checkRoute({ event, items, routes, reasonFlag, now = new Date(),
   const accounts = [...new Set(items.map((it) => account || it.account).filter(Boolean))]
   const mediaTypes = [...new Set(items.map((it) => it.media_type || 'REELS'))]
   const entry = standingEntry(event, routes)
-  if (hasStandingRoute(event, routes, accounts, now, mediaTypes)) return { ok: true, kind: 'standing', missing: [], stale: [], changed: [], stamp: [] }
+  const instagramDefault = reasonFlag === 'instagram-default'
+  if (!instagramDefault && hasStandingRoute(event, routes, accounts, now, mediaTypes)) return { ok: true, kind: 'standing', missing: [], stale: [], changed: [], stamp: [] }
   const missing = items.filter((it) => !hasReceipt(it, now, account, event))
   const stale = items.filter((it) => isExpired(it, now))
   const changed = items.filter((it) => isChanged(it, now, account, event))
   const no = (why) => ({ ok: false, kind: null, why, missing, stale, changed, stamp: [] })
   if (items.length !== 1) return no('batch')
   if (!named && candidates > 1) return no('unnamed')
+  // Standing surface choice for a freshly approved Instagram-only item. Never
+  // renew an old receipt, redirect an account or widen a campaign through it.
+  if (instagramDefault) {
+    const [item] = items
+    const channels = item.channels === undefined ? ['instagram'] : item.channels
+    if (entry) return no('scope')
+    if (!item.account || (account && account !== item.account) ||
+      !Array.isArray(channels) || channels.length !== 1 || channels[0] !== 'instagram') return no('default_scope')
+  }
   if (!missing.length) return { ok: true, kind: 'one-off', missing: [], stale: [], changed: [], stamp: [] }
+  if (instagramDefault) {
+    if (items[0].route) return no('default_scope')
+    return { ok: true, kind: 'one-off', missing: [], stale: [], changed: [], stamp: missing,
+      reason: 'Nino, 2026-12-20: Graph API default for Instagram, including one-off Collabs' }
+  }
   const reason = cleanReason(reasonFlag)
   if (reason) return { ok: true, kind: 'one-off', missing: [], stale: [], changed: [], stamp: missing, reason }
   if (reasonFlag !== undefined) return no('reason')
@@ -244,8 +259,11 @@ export function refusal({ event, items = [], missing = [], stale = [], changed =
     why === 'unnamed'
       ? `A one-off route covers the post Nino NAMED. ${candidates} items are due in this queue and none was picked with --id, so this run would publish whichever is oldest (${list(items)}) and record his words against it. Pass --id <item-id>.\n`
       : null,
+    why === 'default_scope'
+      ? 'instagram-default covers a fresh Instagram-only item on its original account. Check the destinations and approval. Use a new reviewed item for a changed or expired post.'
+      : null,
     why === 'reason'
-      ? `--graph-route needs Nino's own words as its value, and they have to name the Graph API (or "the API") as the way this post goes out. "Publish this now" is a yes to publishing, not to this publisher. A bare flag, "ok", or a sentence telling you NOT to use the API is not a reason.\n`
+      ? 'Use instagram-default for an approved Instagram-only post. Other one-off reasons have to name the Graph API in an affirmative instruction.'
       : null,
     why === 'scope'
       ? `"${event}" has a standing route, but not for this run: it names the accounts it covers and may carry an expiry, and --account cannot point an approved campaign somewhere else. Read its entry in graph-routes.json.\n`
@@ -259,19 +277,9 @@ export function refusal({ event, items = [], missing = [], stale = [], changed =
     changed.length
       ? `${list(changed)}: the post has changed since its route was approved — account, caption, media, tags or collaborators. The yes was for what Nino was shown then. Show him this version and ask again.\n`
       : null,
-    "Posts to Nino's accounts go out by hand unless he has approved the Graph API for them:",
-    '  a Collab, or a Story with a link/sticker              → native Instagram when direct access is available',
-    '  630 approved content                                → Graph by default; capability fallback per 630 META-PUBLISHING.md',
-    '  partner-only access                                 → Meta Business Suite or explicitly approved Graph; no phone detour',
-    '  a Story mention                                     → supported as user_tags on an approved Graph route',
-    '  an ordinary Instagram + Facebook Page crosspost       → Meta Business Suite',
-    '  a scheduled, batch, drip or queue-owned campaign      → this publisher',
-    '',
-    'Load the `meta-publish` skill before anything else. It owns the routing table and the preflight manifest.',
-    '',
-    'This publisher being able to do the job is not the approval — it can publish Collab carousels, and that is',
-    'exactly how the wrong surface got used on 2026-09-21. Approval is Nino naming the Graph API for this post or campaign:',
-    `  one post:  re-run ${script} with  --graph-route "<his words, quoted>"   (recorded on the queue item)`,
+    'Load the meta-publish skill and confirm publication approval first. Graph API is the default for Instagram, including one-off Collabs and Story mentions.',
+    'Use native Instagram for a required unsupported feature or an explicit native choice. Facebook has separate routing and holds, including Meta Business Suite.',
+    `  one post:  re-run ${script} with  --graph-route instagram-default  for one approved Instagram-only post, or quote a specific Graph instruction for other destinations.`,
     '  campaign:  add the event to scripts/social-publish/graph-routes.json   (tracked, so he reviews the diff)',
     'Writing either without his instruction forges an approval. A scratch worktree or a copied queue changes nothing here.',
     '',
@@ -279,8 +287,8 @@ export function refusal({ event, items = [], missing = [], stale = [], changed =
 }
 
 /** For a builder that publishes at the end (--post): the same check, run before the batch exists. */
-export function assertRouteBeforeBuild({ event, account, reasonFlag, script, routes }) {
-  return assertGraphRoute({ event, items: [{ id: `${event}, not built yet`, account }], reasonFlag, script, routes, beforeBuild: true })
+export function assertRouteBeforeBuild({ event, account, channels, reasonFlag, script, routes }) {
+  return assertGraphRoute({ event, items: [{ id: `${event}, not built yet`, account, channels }], reasonFlag, script, routes, beforeBuild: true })
 }
 
 /**
