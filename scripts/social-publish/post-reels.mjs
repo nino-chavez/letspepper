@@ -49,8 +49,8 @@
  * route: the event listed in graph-routes.json (a campaign), or a one-off
  * `route` receipt — and a one-off run publishes exactly ONE item, picked with
  * --id whenever more than one is due, so a reason given for one post cannot be
- * stretched over a backlog or land on a different post. Posts to Nino's
- * accounts go out by hand unless he approved the API for them; the
+ * stretched over a backlog or land on a different post. Approved Instagram posts
+ * use --graph-route instagram-default, including Collabs. The
  * `meta-publish` skill owns that decision. Exit code 3 on refusal.
  *
  * Flow (Graph API v25.0):

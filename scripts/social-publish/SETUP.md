@@ -1,6 +1,6 @@
 # Owned Instagram + Facebook Page publishing platform
 
-**Which surface a post goes out on is not decided here.** Posts to Nino's accounts go out by hand — native Instagram for a Collab or a sticker-bearing Story, Meta Business Suite for an ordinary Instagram + Facebook Page crosspost — unless he has approved the Graph API for that post or campaign. The `meta-publish` skill owns that routing table and the preflight manifest; load it before publishing anything. This document covers one route: the owned Graph publisher, which is for scheduled, batch, drip and queue-owned campaigns. That it can also publish a Collab carousel is a capability, not an approval — see [Route gate](#route-gate).
+Use the owned Graph API publisher for all approved Instagram posts, including one-off Collabs. The `meta-publish` skill owns the choice. Preserve account permissions, approvals, unsupported features and separate Facebook routing.
 
 Fully controlled, no third-party SaaS. Multi-account scheduled publishing over Instagram's [Content Publishing API](https://developers.facebook.com/docs/instagram-platform/content-publishing), Facebook's [Pages API](https://developers.facebook.com/docs/pages-api/posts/), and the [Facebook Reels Publishing API](https://developers.facebook.com/docs/video-api/guides/reels-publishing/) (Graph API v25.0). The project browser profile is the fallback for event creation, groups, Story stickers, and other surfaces the APIs do not expose.
 
@@ -47,7 +47,7 @@ worker/src/index.js      scheduled Instagram + Facebook Page publisher; also ser
 Every local publish passes through `route-gate.mjs` before the copy audit, the R2 upload and the first Graph call. It refuses (exit code `3`) unless one of these holds:
 
 - **Standing route.** The event is listed in `graph-routes.json` with a reason, an approval date and the `accounts` it covers (enforced, including against `--account`; optional `expires`). For a scheduled, batch or drip campaign Nino has approved to run through the API. The file is tracked, so the approval is a diff he can review. It starts empty.
-- **One-off route.** The command is run with `--graph-route "<Nino's words>"`, and the words have to name the Graph API as the way this post goes out — "publish this now" is not that. The reason is recorded on the queue item as `route` — the route receipt — once the run is past its token check and copy audit, and it stays in the ledger. `post-now.mjs` always needs one, because every ad hoc post is a one-off. A one-off is **one post, and the one Nino named**: without a standing route a run publishes exactly one item, picked with `--id` whenever more than one is due. So a reason given for one post cannot be stretched over a backlog with `--force --count 80`, and `--count 1` cannot land his words on whichever item happens to be oldest. A receipt goes stale after 24 hours — approval for an ad hoc post means "now" — and it is bound to the post it approved: change the account, caption, media, tags or collaborators and the item needs a new yes.
+- **One-off route.** Pass `--graph-route instagram-default` for a fresh, approved Instagram-only post on the original account. This records Nino’s standing choice of Graph without another API question. For other destinations use an authorized campaign or quote his explicit Graph instruction. A one-off is **one post, and the one Nino named**: without a standing route a run publishes exactly one item, picked with `--id` whenever more than one is due. So a reason given for one post cannot be stretched over a backlog with `--force --count 80`, and `--count 1` cannot land his words on whichever item happens to be oldest. A receipt goes stale after 24 hours — approval for an ad hoc post means "now" — and it is bound to the post it approved: change the account, caption, media, tags or collaborators and the item needs a new yes.
 
 `--dry-run` is refused the same way, so a dry run cannot pass where the live run would stop. Gated entry points: `post-reels.mjs`, `post-now.mjs`, and `--post` on `build-album-carousel.mjs` and `build-top-shots.mjs`. Not gated: `build-fb-album.mjs`, a bulk fill the Facebook composer cannot do.
 
@@ -189,7 +189,7 @@ node scripts/social-publish/release-contract.mjs review /path/to/release.json
 node scripts/social-publish/release-contract.mjs check /path/to/release.json
 
 # 3. publish from the package and nothing else
-node scripts/social-publish/post-now.mjs --release /path/to/release.json --graph-route "<Nino's words>"
+node scripts/social-publish/post-now.mjs --release /path/to/release.json --graph-route instagram-default
 ```
 
 `review` fills `source.sha256`, `source.video_md5` and `cover.sha256`, then writes `review`: a digest of the whole item, a digest per field, and `reviewed_at`. The digest is `route-gate.mjs`'s `digestOf()` over the item with its id and hosted URLs blanked — the same formula a route receipt and a saved container are bound by — and `digestOf()` hashes the release block (media hashes, cover hash, mentions, delivery) only when an item carries one, so every receipt and container made before this existed still hashes as it did. What `review` prints is what Nino is shown; a yes is a yes to that.
@@ -395,12 +395,10 @@ the same `post-reels.mjs` publishes it. Reads the album from the public gallery 
 node scripts/social-publish/build-album-carousel.mjs \
   --album saturday-triples-the-raiders-open-rdrsVB --count 20
 
-# 2. publish (or add --post to step 1 to chain it). An album carousel is a single
-#    post, so it needs a one-off route: pass what Nino said. Without it, this is
-#    refused — an ad hoc Collab goes out through native Instagram by default.
+# 2. Publish after approval. Use the same route with --post in step 1.
 IG_ACCESS_TOKEN=$(op read "op://Developer Secrets/Meta Lets Pepper Instagram Publisher/credential") \
   node scripts/social-publish/post-reels.mjs --event rdrsVB --account flickday --count 1 \
-  --graph-route "<Nino's words>"
+  --graph-route instagram-default
 ```
 
 Why R2 and not the gallery's `imagedelivery.net` URLs: Cloudflare Images negotiates
@@ -1239,10 +1237,7 @@ saved item only within the user's approval and verify its live result.
 
 ## Ad-hoc one-shot post (no event, no schedule)
 
-An ad hoc post goes out by hand unless Nino named the Graph API for it (the
-`meta-publish` skill owns that choice). When he did, `--graph-route` carries his
-words and is required — without it `post-now.mjs` refuses before it writes the
-ledger, uploads, or calls Meta.
+For an approved Instagram-only post, record the default with `--graph-route instagram-default`. A Facebook destination still needs separate authorization.
 
 For anything Nino reviews before it goes out, publish from a reviewed package
 (see [Release contract](#release-contract)) rather than from flags: the flags
@@ -1250,15 +1245,15 @@ below describe the post at the keyboard, and what was typed is what goes out.
 
 ```bash
 # from a reviewed release.json — account, media, caption, tags, audio and delivery all come from the file:
-node scripts/social-publish/post-now.mjs --release /path/to/release.json --graph-route "<Nino's words>"
+node scripts/social-publish/post-now.mjs --release /path/to/release.json --graph-route instagram-default
 
 # feed post (IMAGE from .jpg/.png, REELS from .mp4/.mov — inferred):
 node scripts/social-publish/post-now.mjs --account letspepper \
-  --file /path/to/graphic.jpg --caption "..." --graph-route "<Nino's words>"
+  --file /path/to/graphic.jpg --caption "..." --graph-route instagram-default
 
 # story (real mentions use --tag; no caption, coauthor or link sticker):
 node scripts/social-publish/post-now.mjs --account letspepper \
-  --file /path/to/story.jpg --story --tag confirmed_handle --graph-route "<Nino's words>"
+  --file /path/to/story.jpg --story --tag confirmed_handle --graph-route instagram-default
 
 # preview without touching anything:
 node scripts/social-publish/post-now.mjs ... --dry-run
@@ -1275,7 +1270,7 @@ that item via `post-reels.mjs --id`. Reads the token from 1Password itself if
 - **Facebook Pages:** Worker items with `"channels":["instagram","facebook"]` publish an image, Reel, or (2026-09-25) a CAROUSEL to the paired Page and preserve independent destination state. A carousel crosspost uploads each child as an unpublished photo then attaches them all to one `/feed` post (see "Gallery announcements" above) — needs a real Page token, not the System User fallback.
 - **Facebook Reel collaborators:** matching owned collaborator handles become Page collaborator invitations; invitation errors are recorded without rewriting a successful Reel receipt. **Not extended to a carousel crosspost** — that publishes with no Facebook-side collaborator.
 - **User tags:** item `user_tags: ["flickday.media"]` → `user_tags=[{username}]` on the post.
-- **Collab:** item `collaborators: ["flickday.media"]` → co-author invite (reels/image/carousel; not Stories; public accounts only). `collaborators` is documented in Meta's IG User Media reference (rechecked 2026-10-02); on rejection the item is marked `error`, not silently retried without the invitation. Verified working on a five-image carousel 2026-09-21. An invite is not an accept: `GET /{ig-media-id}/collaborators` reports Pending/Accepted/Declined, and the invited account has to accept it itself — nothing here does that on flickday.media's behalf. **Supported is not approved:** an ad hoc Collab goes out through native Instagram unless Nino named the API for it — the route gate refuses it otherwise.
+- **Collab:** item `collaborators: ["flickday.media"]` → co-author invite (reels/image/carousel; not Stories; public accounts only). `collaborators` is documented in Meta's IG User Media reference (rechecked 2026-10-02); on rejection the item is marked `error`, not silently retried without the invitation. Verified working on a five-image carousel 2026-09-21. An invite is not an accept: `GET /{ig-media-id}/collaborators` reports Pending/Accepted/Declined, and the invited account has to accept it itself — nothing here does that on flickday.media's behalf. Use the Instagram default after approval, including for a one-off Collab.
 - **Alt text (2026-09-25):** `alt_text` on an item/child → Instagram's `alt_text` on a single image or an image carousel child (never video/reels/stories, confirmed from Meta's current IG media reference). `facebook_alt_text` → Facebook's `alt_text_custom` on an IMAGE post or each CAROUSEL child photo. See alt-text.mjs for how gallery-announce picks it.
 - **Media types:** `media_type` = `REELS` (default) | `IMAGE` (`image_url`) | `STORIES` (`image_url` or `video_url`, optional `user_tags` mentions) | `CAROUSEL` (`children: [{media_type,image_url|video_url,alt_text}]`).
 - **Stories:** published via the API since 2026-07-12 (Business accounts; `media_type=STORIES`). No caption, no collaborators, and no link/poll/location sticker — none of that is in the API (see STORIES-SPEC.md for the decorated-firehose design this doesn't cover). **Corrected 2026-09-26:** `user_tags` (mentions) IS supported on an image/video Story — Meta added it to the IG User /media endpoint 2025-07-09, x/y optional — see "Companion Story" above; this doc previously said Stories took bare media with no exception, which stopped being true then. Deletion is a separate authorized action: `DELETE /{ig-media-id}` is documented for posts, Reels and Stories with `instagram_manage_contents`. Story deletion was previously verified; Reel deletion was verified on the replaced 630 Reel on 2026-10-02. See [IG Media](https://developers.facebook.com/documentation/instagram-platform/reference/instagram-media).
