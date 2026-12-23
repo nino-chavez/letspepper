@@ -455,6 +455,12 @@ function stripUrlParams(text) {
   return text.replace(/\S*\/\S*/g, (run) => run.replace(/[?#]\S*$/, ""));
 }
 
+// Usernames can include underscores, initials and dots. Require a standalone
+// mention so a bare internal_name, an email or a URL path is still inspected.
+function socialVocabulary(text) {
+  return text.replace(/(^|[\s([{"'“‘])@[a-z0-9_](?:[a-z0-9_]|\.(?=[a-z0-9_])){0,29}(?![\w]|\.[\w.])/gi, '$1mention');
+}
+
 function opaqueTokens(text) {
   const out = new Set();
   const prose = stripUrlParams(text);
@@ -574,13 +580,15 @@ export async function auditReaderContract({ targetDir, contractPath = CONTRACT_N
         findings.push(finding('WARN', 'dense-copy', name, rel, `${dense.length} text block(s) exceed the ${threshold}-word review threshold`, 'Check whether each block can lead with its conclusion or split into one idea at a time.'));
       }
 
+      // Keep the original caption for length and prohibited-term checks.
+      const vocabulary = name === 'social publishing queue' ? segments.map(socialVocabulary) : segments;
       if (surface.plainness !== 'specialist') {
-        const opaque = opaqueTokens(text).filter((term) => !allow.has(term.toLowerCase())).slice(0, 8);
+        const opaque = opaqueTokens(vocabulary.join(' ')).filter((term) => !allow.has(term.toLowerCase())).slice(0, 8);
         if (opaque.length) findings.push(finding('WARN', 'opaque-token', name, rel, `internal-looking tokens reach the reader: ${opaque.join(', ')}`, 'Translate them, define them nearby, or add an intentional precision lock.'));
       }
 
       if (surface.plainness === 'lay') {
-        const acronyms = [...new Set(segments
+        const acronyms = [...new Set(vocabulary
           .filter((segment) => !isAllCapsLabel(segment))
           .flatMap((segment) => undefinedAcronyms(segment)))]
           .filter((term) => !allow.has(term.toLowerCase()))
@@ -640,6 +648,24 @@ async function selfTest() {
   await writeFile(path.join(root, 'dist', 'multiline.json'), JSON.stringify({ caption: `${captionLine}\n${captionLine}` }));
   const passed = await auditReaderContract({ targetDir: root });
   if (passed.status !== 'PASS') throw new Error(`clean fixture did not pass: ${JSON.stringify(passed.findings)}`);
+  // Handles are reader-facing names in social captions only. Check the surrounding copy too.
+  const social = { ...base.surfaces[0], name: 'social publishing queue' };
+  await writeFile(path.join(root, CONTRACT_NAME), JSON.stringify({ ...base, surfaces: [social] }));
+  const checkCaption = async (caption) => {
+    await writeFile(path.join(root, 'dist', 'payload.json'), JSON.stringify({ caption }));
+    return auditReaderContract({ targetDir: root });
+  };
+  const handles = await checkCaption('Thanks @court_side27, @CLUB.team_1 and (@venue_staff).');
+  if (handles.status !== 'PASS') throw new Error('valid Instagram mentions triggered a vocabulary warning');
+  const jargon = await checkCaption('Follow @court_side27 for the draw_id and ZQX updates.');
+  for (const code of ['opaque-token', 'undefined-acronym']) {
+    if (!jargon.findings.some(item => item.code === code)) throw new Error(`mention hid a ${code} warning`);
+  }
+  const link = await checkCaption('Visit https://example.org/@some_path for more.');
+  if (!link.findings.some(item => item.code === 'opaque-token')) throw new Error('URL path counted as a mention');
+  await writeFile(path.join(root, CONTRACT_NAME), JSON.stringify(base));
+  const other = await checkCaption('Thanks @court_side27.');
+  if (!other.findings.some(item => item.code === 'opaque-token')) throw new Error('mention exception leaked to another surface');
   const manual = {
     ...base,
     surfaces: [{ ...base.surfaces[0], renderedRoots: [], manualReview: { evidencePath: 'reader-audits/page.json' } }],
